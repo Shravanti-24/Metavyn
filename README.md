@@ -21,10 +21,25 @@ how the project should be scoped.
 pip install -e .
 metavyn demo --scenario regime          # one scenario, month by month
 python experiments/run_mvp.py --seeds 8 # the full comparison
-pytest                                  # 38 tests
+pytest                                  # 39 tests
 ```
 
 Only numpy is required. PyTorch is optional and not needed for anything below.
+
+## The past-recap website
+
+`app/streamlit_app.py` replays a backtest month by month: what Metavyn forecast,
+how unusual each month looked, which repair it chose, and a decision diary. It
+only reads `app/recap.json`, which `experiments/build_recap.py` writes, so it
+runs on Streamlit Community Cloud's free tier. Today it shows **practice data**
+and says so on screen. Plain-language guide:
+[docs/explained-recap-website.md](docs/explained-recap-website.md).
+
+```bash
+pip install -e . && pip install -r requirements.txt
+python experiments/build_recap.py
+streamlit run app/streamlit_app.py
+```
 
 ## The loop
 
