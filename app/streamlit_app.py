@@ -16,7 +16,8 @@ import streamlit as st
 
 RECAPS = Path(__file__).with_name("recaps")
 SOURCES = {
-    "Real Tamil Nadu records": "hmis.json",
+    "Brazil dengue epidemic 2024 (real)": "dengue.json",
+    "Tamil Nadu pregnancy care (real)": "hmis.json",
     "Practice run (made-up flood)": "practice.json",
 }
 INDICATOR_NAMES = {
@@ -28,6 +29,12 @@ INDICATOR_NAMES = {
     "ifa_100_tablets_given": "Given 100 iron tablets",
     "anaemia_hb_below_11": "Found anaemic (Hb below 11)",
     "jsy_registered": "Registered for JSY cash support",
+    "dengue_cases": "Dengue cases",
+    "dengue_hospital_admissions": "Dengue hospital admissions",
+}
+DATA_CREDIT = {
+    "hmis.json": "HMIS, Ministry of Health and Family Welfare, via data.gov.in",
+    "dengue.json": "SINAN dengue, Ministério da Saúde, via OpenDATASUS",
 }
 BLUE, ORANGE, INK, MUTED = "#257de0", "#f47230", "#191919", "#8a8f98"
 TIER_ORDER = ["none", "bias", "local_lowrank", "lowrank", "full"]
@@ -50,7 +57,10 @@ def load(filename: str) -> dict:
 def pretty(name: str) -> str:
     if len(name) == 3 and name[0] == "D" and name[1:].isdigit():
         return f"District {int(name[1:]) + 1}"
-    return INDICATOR_NAMES.get(name, name.replace("_", " ").capitalize())
+    if name in INDICATOR_NAMES:
+        return INDICATOR_NAMES[name]
+    # Code-style names (fever_cases) get tidied; real place names are left alone.
+    return name.replace("_", " ").capitalize() if name.islower() else name
 
 
 available = {k: v for k, v in SOURCES.items() if (RECAPS / v).exists()}
@@ -76,7 +86,7 @@ with st.expander("What am I looking at?", expanded=False):
     st.markdown(
         """
 Think of Metavyn as a **weather forecaster for hospital workload**. Every month it
-predicts how many people each district will need to treat or serve.
+predicts how many people each district (or state) will need to treat or serve.
 
 When a disaster hits, the old patterns stop working, the way last year's traffic
 map is useless the day a bridge collapses. Metavyn **notices** that its guesses
@@ -110,9 +120,11 @@ with c2:
 with c3:
     flooded = [d for e in r["events"] for d in e["districts"]]
     d_default = r["districts"].index(flooded[0]) if flooded else 0
-    district = st.selectbox("District", r["districts"], index=d_default, format_func=pretty)
+    area = r.get("area_label", "District")
+    district = st.selectbox(area, r["districts"], index=d_default, format_func=pretty)
 with c4:
-    i_default = r["indicators"].index("anc_registered") if "anc_registered" in r["indicators"] else 0
+    preferred = [i for i in ("anc_registered", "dengue_cases") if i in r["indicators"]]
+    i_default = r["indicators"].index(preferred[0]) if preferred else 0
     indicator = st.selectbox("What to count", r["indicators"], index=i_default, format_func=pretty)
 
 t = st.select_slider(
@@ -142,7 +154,7 @@ if now["tier"] == "none":
     st.markdown(f"**In plain words:** {now['tier_plain']}. Nothing looked unusual enough to act on.")
 else:
     moved = ", ".join(pretty(d) for d in now["districts_moved"]) or "none singled out"
-    st.markdown(f"**In plain words:** {now['tier_plain']}. Districts it repaired for: {moved}.")
+    st.markdown(f"**In plain words:** {now['tier_plain']}. Places it repaired for: {moved}.")
 
 # ---------- charts ----------
 left, right = st.columns([3, 2])
@@ -248,7 +260,7 @@ diary = pd.DataFrame(
             "How unusual": x["severity"],
             "Decision": TIER_SHORT[x["tier"]],
             "Settings changed": x["params"],
-            "Districts repaired for": ", ".join(pretty(d) for d in x["districts_moved"]) if x["tier"] != "none" else "",
+            "Places repaired for": ", ".join(pretty(d) for d in x["districts_moved"]) if x["tier"] != "none" else "",
         }
         for x in reversed(so_far)
     ]
@@ -257,7 +269,7 @@ st.dataframe(diary, hide_index=True, width="stretch", height=280)
 
 st.caption(
     "Metavyn capstone · CMR University · code: github.com/Shravanti-24/metavyn"
-    + (" · data: HMIS, Ministry of Health and Family Welfare, via data.gov.in" if r["is_real_data"] else "")
+    + (f" · data: {DATA_CREDIT[available[source]]}" if available[source] in DATA_CREDIT else "")
 )
 
 # ---------- playback ----------
