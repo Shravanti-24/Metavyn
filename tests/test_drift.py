@@ -109,3 +109,27 @@ def test_severity_keeps_growing_with_the_size_of_the_shock():
         scores.append(run.signals[0].severity)
     assert scores == sorted(scores) and scores[0] < scores[-1]
     assert scores[-1] >= MOIRAI_THRESHOLDS[0][0]
+
+
+def test_few_quiet_months_make_the_score_cautious_not_excitable():
+    from metavyn.drift import MIN_SPREAD, chance_ordinary_is_lower, surprise
+
+    # Six near-identical quiet readings: a small wobble is not a disaster.
+    alike = np.array([0.85, 0.86, 0.84, 0.85, 0.87, 0.85])
+    assert surprise(1.0, alike) < 1.0
+    assert surprise(0.85 * (1 + MIN_SPREAD), alike) == pytest.approx(1.0)
+    # The same reading is less alarming with less history behind it.
+    rng = np.random.default_rng(0)
+    long = rng.normal(0.5, 0.4, 60)
+    short = np.array([0.1, 0.5, 0.9])
+    assert chance_ordinary_is_lower(1.5, short) < chance_ordinary_is_lower(1.5, long)
+
+
+def test_chance_matches_known_student_t_values():
+    from metavyn.drift import chance_ordinary_is_lower
+
+    quiet = np.array([-1.0, 0.0, 1.0])  # mean 0, sd 1, 2 degrees of freedom
+    wide = (1 + 1 / 3) ** 0.5
+    assert chance_ordinary_is_lower(2.920 * wide, quiet) == pytest.approx(0.95, abs=1e-3)
+    assert chance_ordinary_is_lower(0.0, quiet) == pytest.approx(0.5)
+    assert chance_ordinary_is_lower(-2.920 * wide, quiet) == pytest.approx(0.05, abs=1e-3)
