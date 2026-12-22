@@ -22,6 +22,13 @@ DEFAULT_THRESHOLDS: tuple[tuple[float, str], ...] = (
     (0.88, "bias"),
 )
 
+# The same cut points on Moirai's repair ladder (see `metavyn.moirai`).
+MOIRAI_THRESHOLDS: tuple[tuple[float, str], ...] = (
+    (0.97, "lora_replay"),
+    (0.93, "lora"),
+    (0.88, "head"),
+)
+
 
 class Policy(abc.ABC):
     """Decides the adaptation tier for a month."""
@@ -100,14 +107,14 @@ class SeverityRouter(Policy):
 
     Args:
         thresholds: ``(cutoff, tier)`` pairs, checked from most to least severe.
-        cooldown: months to wait after a full refit before allowing another, so
-            a single long shock cannot trigger repeated expensive retrains.
+        cooldown: months to wait after the deepest tier before allowing it again,
+            so a single long shock cannot trigger repeated expensive retrains.
     """
 
     thresholds: tuple[tuple[float, str], ...] = DEFAULT_THRESHOLDS
     cooldown: int = 3
     name: str = "severity_router"
-    _last_full: int | None = field(default=None, init=False)
+    _last_deepest: int | None = field(default=None, init=False)
 
     def route(self, signal: DriftSignal) -> str:
         ladder = sorted(self.thresholds, reverse=True)
@@ -118,22 +125,22 @@ class SeverityRouter(Policy):
                 break
         tier = "none" if chosen == len(ladder) else ladder[chosen][1]
 
-        if tier == "full":
+        if tier == ladder[0][1]:
             inside_cooldown = (
-                self._last_full is not None
-                and signal.t - self._last_full < self.cooldown
+                self._last_deepest is not None
+                and signal.t - self._last_deepest < self.cooldown
             )
             if inside_cooldown:
-                # Take the next rung down rather than paying for another full
-                # refit. Which rung that is comes from the configured ladder,
-                # so a caller who swaps the tiers gets their own next rung.
+                # Take the next rung down rather than paying for another of the
+                # deepest repairs. Which rung that is comes from the configured
+                # ladder, so a caller who swaps the tiers gets their own next rung.
                 tier = ladder[chosen + 1][1] if chosen + 1 < len(ladder) else "none"
             else:
-                self._last_full = signal.t
+                self._last_deepest = signal.t
         return tier
 
     def reset(self) -> None:
-        self._last_full = None
+        self._last_deepest = None
 
 
 def policy_suite() -> dict[str, Policy]:
@@ -148,4 +155,15 @@ def policy_suite() -> dict[str, Policy]:
             thresholds=((0.97, "full"), (0.93, "lowrank"), (0.88, "bias"))
         ),
         "metavyn": SeverityRouter(),
+    }
+
+
+def moirai_policy_suite() -> dict[str, Policy]:
+    """The plan's comparison on the Moirai ladder: baselines B6 to B9, then Metavyn."""
+    return {
+        "frozen": NeverAdapt(),
+        "quarterly_full": PeriodicRetrain(period=3, tier="full"),
+        "always_lora": AlwaysAdapt(tier="lora"),
+        "binary_full": BinaryTrigger(threshold=0.93, tier="full"),
+        "metavyn": SeverityRouter(thresholds=MOIRAI_THRESHOLDS),
     }

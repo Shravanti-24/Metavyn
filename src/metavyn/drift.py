@@ -43,6 +43,9 @@ REFERENCE_WINDOW = 12
 TAIL_FRACTION = 0.25
 EWMA_ALPHA = 0.35
 
+# Repairs deep enough that lingering error from before them is no longer news.
+STRUCTURAL_TIERS = ("lowrank", "full", "lora", "lora_replay")
+
 
 @dataclass
 class DriftSignal:
@@ -304,6 +307,6 @@ class SeverityDetector:
         Without this the EWMA keeps reporting drift the model has already
         absorbed, and the router pays for the same shock several months running.
         """
-        if tier in ("lowrank", "full"):
+        if tier in STRUCTURAL_TIERS:
             target = float(np.mean(self._null_persist)) if self._null_persist.size else 0.0
             self._ewma = target

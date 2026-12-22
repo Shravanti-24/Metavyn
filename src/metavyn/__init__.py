@@ -12,9 +12,11 @@ The contribution under test is step 3. Everything else is scaffolding built so
 that step 3 can be compared against the policies it has to beat.
 """
 
+from .audit import AuditLog
 from .backtest import RunResult, run_adaptive, run_baseline
 from .baselines import CrostonSBA, SeasonalNaive, WeightedMovingAverage
 from .drift import DriftSignal, SeverityDetector
+from .inject import inject_shock
 from .metrics import ErrorReport, evaluate, seasonal_naive_scale
 from .panel import Panel, SeriesKey
 from .ridge import GlobalRidge
@@ -24,6 +26,7 @@ from .router import (
     NeverAdapt,
     PeriodicRetrain,
     SeverityRouter,
+    moirai_policy_suite,
     policy_suite,
 )
 from .synthetic import Shock, default_scenario, make_panel
@@ -32,6 +35,7 @@ __version__ = "0.1.0"
 
 __all__ = [
     "AlwaysAdapt",
+    "AuditLog",
     "BinaryTrigger",
     "CrostonSBA",
     "DriftSignal",
@@ -49,7 +53,9 @@ __all__ = [
     "WeightedMovingAverage",
     "default_scenario",
     "evaluate",
+    "inject_shock",
     "make_panel",
+    "moirai_policy_suite",
     "policy_suite",
     "run_adaptive",
     "run_baseline",

@@ -30,12 +30,15 @@ INDICATOR_NAMES = {
     "jsy_registered": "Registered for JSY cash support",
 }
 BLUE, ORANGE, INK, MUTED = "#257de0", "#f47230", "#191919", "#8a8f98"
-TIER_ORDER = ["none", "bias", "local_lowrank", "lowrank", "full"]
+TIER_ORDER = ["none", "bias", "head", "local_lowrank", "lowrank", "lora", "lora_replay", "full"]
 TIER_SHORT = {
     "none": "No change",
     "bias": "Small nudge",
     "local_lowrank": "Targeted fix",
     "lowrank": "Medium repair",
+    "head": "Small repair",
+    "lora": "Medium repair",
+    "lora_replay": "Deep repair",
     "full": "Full refit",
 }
 
