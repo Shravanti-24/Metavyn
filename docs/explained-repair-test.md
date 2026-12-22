@@ -34,7 +34,8 @@ are not the project's demo.**
 The new repairs' exam result could be anywhere from about 3% better to 2%
 worse, so it counts as no clear effect. Our pass mark was 5% better.
 
-**The score, on the real September 2014 flood.** It gave no alarm in the three
+**The score, on the real September 2014 flood** (with the score as it was then).
+It gave no alarm in the three
 months before, then 0.92 in the flood month. That is an alarm, but we had asked
 for 0.97, so it chose the small repair, not the deep one. The repair did not
 improve the forecasts. Over the 34 months tested it raised two other alarms
@@ -60,6 +61,7 @@ There is little left for a repair to add.
 
 - Moirai forecasts Tamil Nadu's records clearly better than simple methods.
 - The system watches itself, scores each month, picks a repair and logs it all.
-- **We have not shown that the repairs improve forecasts.** An earlier page said
-  3.5%. That was one shape of pretend shock on data we had already used.
-- The score needs more than 12 calm months before it can be trusted.
+- **We have not shown that the repairs improve forecasts.** The gains we saw
+  in Tamil Nadu were for one shape of pretend shock, on data we had already used.
+- The score's false alarms after a short history were reduced afterwards. See
+  [explained-false-alarms.md](explained-false-alarms.md).

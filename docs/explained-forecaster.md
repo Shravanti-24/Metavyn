@@ -68,14 +68,14 @@ four. **This is a stress test, like a fire drill. It is not a real disaster.**
   month, medium for the next month or two, then nothing. It always found the four struck
   districts, though it also repaired two to six others.
 - With no shock planted, it raised no false alarms.
-- When demand rose 60% and stayed there, it reacted in only two of five tries.
+- When demand rose 60% and stayed there, it reacted in all five tries.
 
 ## The honest part
 
 **The repairs themselves help only a little.** In the three months after the
-collapse, error in the struck districts fell by about 3.5%. Rebuilding the whole
-model cut it by about 16%, but changed about 130 times as many settings and was
-worse than Metavyn in the three months after that.
+collapse, error in the struck districts fell by about 6%, but it was 13% higher in
+the three months after that. Rebuilding the whole model cut the first number by
+about 16%, but changed about 140 times as many settings.
 
 Why so little? Moirai already looks at the most recent months each time it
 guesses, so it partly corrects itself for free. Like the experienced doctor, it
@@ -86,9 +86,9 @@ and our system scores each month, picks a repair and logs why."* It is
 **not** fair to say: *"Our repairs make forecasts much better after a disaster."*
 
 **Update: we then tested on fresh records from another state, and the repairs
-showed no clear benefit there.** The sensor also gave constant false alarms when
-it had only 12 calm months to learn from. Full story:
-[explained-repair-test.md](explained-repair-test.md).
+showed no clear benefit there.** Full story: [explained-repair-test.md](explained-repair-test.md). The same test
+showed the sensor giving false alarms after a short history, which we then
+reduced: [explained-false-alarms.md](explained-false-alarms.md).
 
 ## The logbook
 
