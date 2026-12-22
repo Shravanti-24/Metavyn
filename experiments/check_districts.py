@@ -4,8 +4,9 @@
 
 The district score was adjusted on Tamil Nadu HMIS 2013-2017, Jammu & Kashmir
 HMIS 2011-2017 and made-up panels with seeds 0 and 1. It is checked here on
-made-up panels with new seeds, in two versions: ``steady`` (monthly noise near
-that of the real health records) and ``jumpy`` (much noisier). No real health
+made-up panels with new seeds, in two versions: ``steady`` (forecasts typically
+miss by about 30%, against 15% in the J&K records and 6% in the Tamil Nadu ones,
+measured after the run) and ``jumpy`` (about 75%). No real health
 records are left that were not used for adjusting, so Brazil's dengue counts are
 the only real data here. Brazil was used once before, to check the panel score.
 

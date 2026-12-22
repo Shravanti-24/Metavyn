@@ -5,7 +5,8 @@
 The main machine from the project plan now exists and runs:
 
 1. **A forecaster** that guesses next month's demand for every district.
-2. **A sensor** that scores each month from 0 (ordinary) to 1 (very unusual).
+2. **A sensor** that scores each district every month, from 0 (ordinary) to 1
+   (very unusual). See [explained-district-scores.md](explained-district-scores.md).
 3. **A rulebook** that turns the score into a small, medium or deep repair.
 4. **A logbook** that writes down every decision, including "did nothing".
 
@@ -65,17 +66,17 @@ and then jump in four districts, and repeated this with five different sets of
 four. **This is a stress test, like a fire drill. It is not a real disaster.**
 
 - The rulebook did what the plan describes every time: deep repair in the shock
-  month, medium for the next month or two, then nothing. It always found the four struck
-  districts, though it also repaired two to six others.
+  month, then mostly lighter ones. It always found struck districts and never
+  repaired one that was fine.
 - With no shock planted, it raised no false alarms.
 - When demand rose 60% and stayed there, it reacted in all five tries.
 
 ## The honest part
 
-**The repairs themselves help only a little.** In the three months after the
-collapse, error in the struck districts fell by about 6%, but it was 13% higher in
-the three months after that. Rebuilding the whole model cut the first number by
-about 16%, but changed about 140 times as many settings.
+**The repairs themselves don't pay off yet.** In the three months after the
+collapse, error in the struck districts fell by about 9%, but it was 42% higher in
+the three months after that, once things had settled. Overall, leaving Moirai
+alone was slightly better.
 
 Why so little? Moirai already looks at the most recent months each time it
 guesses, so it partly corrects itself for free. Like the experienced doctor, it

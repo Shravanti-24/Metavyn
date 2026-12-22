@@ -66,8 +66,8 @@ that down.
 - False alarms are down about fourfold on data the sensor had never seen.
 - It reliably catches big shocks in steady records, and can miss local ones in
   very jumpy records.
-- The next real improvement would be **a separate score for each district**, like
-  a smoke alarm in every flat instead of one in the hallway.
+- The next improvement, **a separate score for each district**, is now built. See
+  [explained-district-scores.md](explained-district-scores.md).
 
 ## What changes on the website
 

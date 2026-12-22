@@ -18,8 +18,9 @@ how the project should be scoped.
 **On real Tamil Nadu records with the pretrained Moirai model**, forecasts are
 clearly better than the simple methods with no training at all, and the severity
 loop scores, repairs and logs end to end. The repairs have **not** been shown to
-improve forecasts on fresh data, and the score misses local shocks in very noisy
-numbers. See [Moirai on real records](#moirai-on-real-records) and the
+improve forecasts on fresh data. Each district has its own severity score, which
+finds a collapse in a single district without adding false alarms, except in very
+noisy numbers. See [Moirai on real records](#moirai-on-real-records) and the
 plain-language guide, [docs/explained-forecaster.md](docs/explained-forecaster.md).
 
 ## Install and run
@@ -74,6 +75,7 @@ synthetic panel ──► forecaster ──► residuals ──► drift detecto
 | `moirai.py` | Frozen pretrained Moirai with its own repair ladder: output layer, LoRA, LoRA with replay |
 | `audit.py` | SQLite decision log: what was seen, what was repaired, and the model version before and after |
 | `inject.py` | Plants pretend shocks of known size in a real panel, for stress tests |
+| `drift.py` (`DistrictDetector`) | One severity score per district; used with Moirai |
 | `drift.py` | Three detection channels, graded into one calibrated severity score |
 | `router.py` | The policies being compared, including the ones from the literature |
 | `metrics.py` | MASE, sMAPE, pinball, coverage, and signed bias, segmented by intermittency |
@@ -132,7 +134,7 @@ good as repeating last year's number.
 | quarterly full retrain | 5.998 | 1.405 | 2.200 | 53,271,060 |
 | always LoRA | 5.726 | 1.652 | 1.835 | 1,253,376 |
 | detect, then full retrain | **5.696** | 1.563 | 1.877 | 34,093,401 |
-| **Metavyn** | 6.378 | 1.444 | 2.377 | 248,389 |
+| **Metavyn** | 6.195 | 1.812 | 2.290 | 275,517 |
 
 *Temporary*: demand falls to 40%, overshoots to 180%, settles in six months.
 *Lasting*: demand rises 60% and stays. For full retrains, repeated writes to the
@@ -142,13 +144,15 @@ What this supports, and what it does not:
 
 - **The short-history risk did not materialise.** Moirai beats every simple
   method here, so the TinyTimeMixer fallback is not needed.
-- **The router works as designed on the big shock.** In all five placements it
-  chose the deep repair in the shock month, then lighter ones. It raised no alarm
-  on the unchanged records, and caught the lasting 60% rise in all five.
-- **The repairs help little, and not reliably.** About 6% less error in months
-  1-3 of the temporary shock, but 13% more in months 4-6, and about 1% less in
-  the lasting case. A full retrain does better in months 1-3 but changes about
-  140 times as many weights.
+- **The router and the district scores work as designed here.** In all ten
+  planted runs it chose the deep repair in the shock month, then mostly lighter
+  ones. Across 29 repairs it never touched an unstruck district, and it raised no
+  alarm on the unchanged records.
+- **The repairs do not pay off.** In the temporary shock they cut error by 9% in
+  months 1-3 but raise it by 42% in months 4-6, once demand has settled. Over the
+  whole replay that is slightly worse than leaving Moirai alone (0.789 against
+  0.776). In the lasting case they help by about 4% in months 1-3, and overall
+  the two are level.
 - As with ridge, much of the recovery is free: Moirai reads the recent months
   and adjusts by itself.
 
@@ -161,7 +165,7 @@ run used the previous severity score, which gave constant false alarms there, so
 repairs ran almost every month. Details:
 [docs/explained-repair-test.md](docs/explained-repair-test.md).
 
-Caveats: the severity score was adjusted using this same test period. Repair
+Caveats: both severity scores were adjusted using this same test period. Repair
 strength was tuned only on earlier months and other districts. One model size,
 one random seed. The planted shocks are not evidence about any real disaster.
 
@@ -192,7 +196,38 @@ mostly by alarming a third of the time anyway. On steadier real health records i
 catches a 60% cut every time. One real cost: the September 2014 Kashmir flood,
 concentrated in one of 22 districts, now scores 0.879, just under the 0.88 cut
 point (0.92 before). The cut point was not moved to fit it. Scoring each district
-separately is the obvious next step. Brazil is used only to test the score.
+separately fixes this; see the next section. Brazil is used only to test the score.
+
+### One score, or one per district?
+
+`DistrictDetector` scores every district on its own errors and compares it with
+the *worst* district of each ordinary month, so more districts do not mean more
+false alarms. `experiments/check_districts.py` compares it with the single score
+above, on the same months and shocks. Pass marks were set in advance.
+
+**Not used for adjusting**: made-up panels, new seeds, 24 districts.
+
+| | steady: one score | steady: per district | jumpy: one score | jumpy: per district |
+| --- | --- | --- | --- | --- |
+| **False alarms**, months with any score at 0.88 | 4.5% | 3.3% | 5.3% | 4.5% |
+| False deep alarms, 0.97 | 1.1% | 0.2% | 1.8% | 0.4% |
+| **Missed**: one district cut to 40% | 64% | **0%** | 91% | 60% |
+| **Missed**: one district cut to 70% | 91% | 64% | 93% | 95% |
+| **Missed**: one district up 60% | 92% | 29% | 93% | 99% |
+| **Missed**: 3 districts cut to 70% | 86% | 29% | 92% | 93% |
+| **Missed**: half the districts cut to 70% | 5% | 1% | 85% | 69% |
+
+*Steady* forecasts typically miss by about 30% and *jumpy* ones by about 75%. The
+Tamil Nadu and J&K records are steadier than both (6% and 15%).
+
+Three of four pass marks were met. The fourth was not: Brazil's 2024 dengue
+epidemic raised an alarm (0.94) but not the 0.97 asked for, and the alarm lasted
+two months where the single score's lasted five. Each district score looks at one
+month only, so it is quicker to say a long epidemic has become normal. In all
+years, 25% of Brazil's months reach 0.88 against 27%; real epidemics are included.
+
+Changes in the inputs are still logged but no longer affect this score. That
+departs from the plan, which feeds both inputs and mistakes into it.
 
 ## What the MVP found (ridge, synthetic data)
 
