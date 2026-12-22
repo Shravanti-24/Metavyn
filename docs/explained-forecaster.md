@@ -82,12 +82,13 @@ guesses, so it partly corrects itself for free. Like the experienced doctor, it
 notices the new situation without going on a course.
 
 So today it is fair to say: *"Our forecaster clearly beats the simple methods,
-and our system grades a shock and picks a matching repair cheaply."* It is
+and our system scores each month, picks a repair and logs why."* It is
 **not** fair to say: *"Our repairs make forecasts much better after a disaster."*
 
-Two more cautions. We fixed the sensor after seeing it fail on these same
-months, so the result needs confirming on fresh data. And no real disaster has
-been tested, because none shows up in the records we have.
+**Update: we then tested on fresh records from another state, and the repairs
+showed no clear benefit there.** The sensor also gave constant false alarms when
+it had only 12 calm months to learn from. Full story:
+[explained-repair-test.md](explained-repair-test.md).
 
 ## The logbook
 
