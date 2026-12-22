@@ -1,7 +1,7 @@
 """Metavyn past recap: replay a disaster month by month.
 
 Run locally:   streamlit run app/streamlit_app.py
-The app only reads app/recap.json. Rebuild that with experiments/build_recap.py.
+The app only reads the files in app/recaps/. Rebuild them with experiments/build_recap.py.
 """
 
 from __future__ import annotations
@@ -14,7 +14,21 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-RECAP = Path(__file__).with_name("recap.json")
+RECAPS = Path(__file__).with_name("recaps")
+SOURCES = {
+    "Real Tamil Nadu records": "hmis.json",
+    "Practice run (made-up flood)": "practice.json",
+}
+INDICATOR_NAMES = {
+    "anc_registered": "Pregnant women registered",
+    "anc_first_trimester": "Registered in first 3 months of pregnancy",
+    "anc_3_checkups": "Got 3 pregnancy check-ups",
+    "tt1_given": "Tetanus shot, first dose",
+    "tt2_or_booster_given": "Tetanus shot, second dose or booster",
+    "ifa_100_tablets_given": "Given 100 iron tablets",
+    "anaemia_hb_below_11": "Found anaemic (Hb below 11)",
+    "jsy_registered": "Registered for JSY cash support",
+}
 BLUE, ORANGE, INK, MUTED = "#257de0", "#f47230", "#191919", "#8a8f98"
 TIER_ORDER = ["none", "bias", "local_lowrank", "lowrank", "full"]
 TIER_SHORT = {
@@ -29,32 +43,40 @@ st.set_page_config(page_title="Metavyn: past recap", page_icon="🌊", layout="w
 
 
 @st.cache_data
-def load() -> dict:
-    return json.loads(RECAP.read_text())
+def load(filename: str) -> dict:
+    return json.loads((RECAPS / filename).read_text())
 
 
 def pretty(name: str) -> str:
     if len(name) == 3 and name[0] == "D" and name[1:].isdigit():
         return f"District {int(name[1:]) + 1}"
-    return name.replace("_", " ").capitalize()
+    return INDICATOR_NAMES.get(name, name.replace("_", " ").capitalize())
 
 
-r = load()
+available = {k: v for k, v in SOURCES.items() if (RECAPS / v).exists()}
+st.title("Metavyn: past recap")
+source = st.radio("Data", list(available), horizontal=True, label_visibility="collapsed")
+if st.session_state.get("source") != source:
+    st.session_state.source = source
+    st.session_state.pop("t", None)
+    st.session_state.playing = False
+r = load(available[source])
 months = r["months"]
 log = {row["t"]: row for row in r["log"]}
 first, last = r["eval_start"], len(months) - 1
 
 # ---------- header ----------
-st.title("Metavyn: past recap")
 st.caption(r["title"])
-if not r["is_real_data"]:
+if r["is_real_data"]:
+    st.info(f"📋 {r['data_note']}")
+else:
     st.warning(f"⚠️ {r['data_note']}")
 
 with st.expander("What am I looking at?", expanded=False):
     st.markdown(
         """
 Think of Metavyn as a **weather forecaster for hospital workload**. Every month it
-predicts how many fever, diarrhoea and other cases each district will see.
+predicts how many people each district will need to treat or serve.
 
 When a disaster hits, the old patterns stop working, the way last year's traffic
 map is useless the day a bridge collapses. Metavyn **notices** that its guesses
@@ -86,9 +108,12 @@ with c2:
         st.session_state.t = first
         st.session_state.playing = False
 with c3:
-    district = st.selectbox("District", r["districts"], format_func=pretty)
+    flooded = [d for e in r["events"] for d in e["districts"]]
+    d_default = r["districts"].index(flooded[0]) if flooded else 0
+    district = st.selectbox("District", r["districts"], index=d_default, format_func=pretty)
 with c4:
-    indicator = st.selectbox("What to count", r["indicators"], format_func=pretty)
+    i_default = r["indicators"].index("anc_registered") if "anc_registered" in r["indicators"] else 0
+    indicator = st.selectbox("What to count", r["indicators"], index=i_default, format_func=pretty)
 
 t = st.select_slider(
     "Month",
@@ -103,7 +128,8 @@ now = log[t]
 events_now = [e for e in r["events"] if e["start"] == t]
 for e in events_now:
     hit = ", ".join(pretty(d) for d in e["districts"]) or "all districts"
-    st.error(f"🌊 **{e['name']} strikes this month** ({hit}).")
+    note = f" {e['note']}" if e.get("note") else ""
+    st.error(f"🌊 **{e['name']} hit this month** ({hit}).{note}")
 
 m1, m2, m3, m4 = st.columns(4)
 m1.metric("Month", months[t])
@@ -112,8 +138,11 @@ m3.metric("Metavyn's decision", TIER_SHORT.get(now["tier"], now["tier"]))
 so_far = [log[i] for i in range(first, t + 1)]
 m4.metric("Settings changed so far", f"{sum(x['params'] for x in so_far):,}")
 
-moved = ", ".join(pretty(d) for d in now["districts_moved"]) or "none"
-st.markdown(f"**In plain words:** {now['tier_plain']}. Districts behaving oddly: {moved}.")
+if now["tier"] == "none":
+    st.markdown(f"**In plain words:** {now['tier_plain']}. Nothing looked unusual enough to act on.")
+else:
+    moved = ", ".join(pretty(d) for d in now["districts_moved"]) or "none singled out"
+    st.markdown(f"**In plain words:** {now['tier_plain']}. Districts it repaired for: {moved}.")
 
 # ---------- charts ----------
 left, right = st.columns([3, 2])
@@ -152,7 +181,7 @@ with left:
     )
     base = alt.Chart(df).encode(
         x=x,
-        y=alt.Y("cases:Q", title="Cases per month"),
+        y=alt.Y("cases:Q", title="Count per month"),
         color=color,
         tooltip=[alt.Tooltip("month:T", format="%b %Y"), "What happened:N", alt.Tooltip("cases:Q", format=",.0f")],
     )
@@ -199,7 +228,10 @@ b1, b2, b3 = st.columns(3)
 b1.metric("Metavyn's average miss", f"{err_m:.3f}")
 b2.metric("Never-repaired model's average miss", f"{err_f:.3f}")
 diff = 100 * (err_m - err_f) / err_f
-b3.metric("Difference", f"{diff:+.1f}%", delta=f"{'better' if diff < 0 else 'worse'}", delta_color="normal" if diff < 0 else "inverse")
+if abs(diff) < 0.05:
+    b3.metric("Difference", "Same")
+else:
+    b3.metric("Difference", f"{diff:+.1f}%", delta="better" if diff < 0 else "worse", delta_color="normal" if diff < 0 else "inverse")
 st.caption(
     "\"Miss\" is how far off the forecast was, compared with simply copying last "
     "year's number for the same month. Below 1 means better than that simple guess. "
@@ -216,14 +248,17 @@ diary = pd.DataFrame(
             "How unusual": x["severity"],
             "Decision": TIER_SHORT[x["tier"]],
             "Settings changed": x["params"],
-            "Districts behaving oddly": ", ".join(pretty(d) for d in x["districts_moved"]),
+            "Districts repaired for": ", ".join(pretty(d) for d in x["districts_moved"]) if x["tier"] != "none" else "",
         }
         for x in reversed(so_far)
     ]
 )
 st.dataframe(diary, hide_index=True, width="stretch", height=280)
 
-st.caption("Metavyn capstone · CMR University · source: github.com/Shravanti-24/metavyn")
+st.caption(
+    "Metavyn capstone · CMR University · code: github.com/Shravanti-24/metavyn"
+    + (" · data: HMIS, Ministry of Health and Family Welfare, via data.gov.in" if r["is_real_data"] else "")
+)
 
 # ---------- playback ----------
 if st.session_state.playing:

@@ -20,3 +20,21 @@ def test_recap_round_trips_and_lines_up(tmp_path):
     assert len(one["metavyn"]) == len(one["frozen"]) == panel.T - 48
     assert all(lo <= hi for lo, hi in zip(one["low"], one["high"]))
     assert loaded["is_real_data"] is False
+
+
+def test_hmis_loader_pivots_and_drops_incomplete(tmp_path):
+    from metavyn.hmis import load_hmis_csv
+
+    rows = ["month,district,indicator,value,source_resource_id"]
+    for m in ("2015-11", "2015-12", "2016-01"):
+        for d in ("B", "A"):
+            rows.append(f"{m},{d},good,{10 if d == 'A' else 20},1")
+            rows.append(f"{m},{d},gappy,{'' if m == '2015-12' else 5},1")
+    path = tmp_path / "h.csv"
+    path.write_text("\n".join(rows))
+    panel, months = load_hmis_csv(path)
+    assert months == ["2015-11", "2015-12", "2016-01"]
+    assert panel.indicators() == ["good"]
+    assert panel.districts() == ["A", "B"]
+    assert panel.values[:, 0].tolist() == [10, 10, 10]
+    assert panel.month.tolist() == [10, 11, 0]

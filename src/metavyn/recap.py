@@ -12,6 +12,7 @@ produces the real recap with no change to the app.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -43,6 +44,7 @@ class RecapEvent:
     name: str
     start: int
     districts: tuple[str, ...] = ()
+    note: str = ""
 
 
 @dataclass
@@ -51,8 +53,9 @@ class RecapSpec:
 
     title: str
     data_note: str
-    first_month: date
     train_end: int
+    first_month: date | None = None
+    month_labels: list[str] | None = None
     events: list[RecapEvent] = field(default_factory=list)
     is_real_data: bool = False
 
@@ -66,13 +69,22 @@ def _round(a: np.ndarray, digits: int = 2) -> list:
     return np.round(np.asarray(a, dtype=float), digits).tolist()
 
 
-def build_recap(panel: Panel, spec: RecapSpec, *, horizon: int = 1) -> dict:
-    """Replay ``panel`` month by month with Metavyn and a frozen model."""
+def build_recap(
+    panel: Panel,
+    spec: RecapSpec,
+    *,
+    horizon: int = 1,
+    make_model: Callable[[], GlobalRidge] | None = None,
+) -> dict:
+    """Replay ``panel`` month by month with Metavyn and a frozen model.
+
+    ``make_model`` returns a fresh, unfitted forecaster; the default is the
+    standard ridge, which expects a ``rainfall`` driver on the panel.
+    """
     end = spec.train_end
-    frozen = run_adaptive(panel, GlobalRidge(horizon=horizon), NeverAdapt(), end, label="frozen")
-    metavyn = run_adaptive(
-        panel, GlobalRidge(horizon=horizon), SeverityRouter(), end, label="metavyn"
-    )
+    make_model = make_model or (lambda: GlobalRidge(horizon=horizon))
+    frozen = run_adaptive(panel, make_model(), NeverAdapt(), end, label="frozen")
+    metavyn = run_adaptive(panel, make_model(), SeverityRouter(), end, label="metavyn")
     scale = seasonal_naive_scale(panel.values[:end], panel.season_length)
     lo = DEFAULT_QUANTILES.index(0.1)
     hi = DEFAULT_QUANTILES.index(0.9)
@@ -132,12 +144,13 @@ def build_recap(panel: Panel, spec: RecapSpec, *, horizon: int = 1) -> dict:
         "title": spec.title,
         "data_note": spec.data_note,
         "is_real_data": spec.is_real_data,
-        "months": [_month_label(spec.first_month, t) for t in range(panel.T)],
+        "months": spec.month_labels
+        or [_month_label(spec.first_month, t) for t in range(panel.T)],
         "eval_start": end,
         "districts": districts,
         "indicators": indicators,
         "events": [
-            {"name": e.name, "start": e.start, "districts": list(e.districts)}
+            {"name": e.name, "start": e.start, "districts": list(e.districts), "note": e.note}
             for e in spec.events
         ],
         "log": log,
