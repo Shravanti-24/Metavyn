@@ -133,3 +133,34 @@ def test_chance_matches_known_student_t_values():
     assert chance_ordinary_is_lower(2.920 * wide, quiet) == pytest.approx(0.95, abs=1e-3)
     assert chance_ordinary_is_lower(0.0, quiet) == pytest.approx(0.5)
     assert chance_ordinary_is_lower(-2.920 * wide, quiet) == pytest.approx(0.05, abs=1e-3)
+
+
+def _district_scores(residual_shift):
+    from metavyn import DistrictDetector, make_panel
+    from metavyn.features import FeatureBuilder
+
+    panel, _ = make_panel(n_districts=20, n_periods=60, seed=5)
+    builder = FeatureBuilder()
+    builder.freeze_scale(panel, 40)
+    rng = np.random.default_rng(1)
+    errors = {t: rng.normal(0, 0.2, panel.N) for t in range(25, 60)}
+    det = DistrictDetector()
+    det.calibrate(panel, builder, errors, list(range(25, 40)))
+    hit = np.array([k.district == "D07" for k in panel.series])
+    signals = [
+        det.update(t, builder.row(panel, t), errors[t] + residual_shift * hit) for t in range(40, 60)
+    ]
+    return signals, hit
+
+
+def test_one_struck_district_is_found_and_only_that_one():
+    signals, hit = _district_scores(np.log(0.4))
+    assert np.mean([s.severity >= 0.97 for s in signals]) == 1.0
+    exact = np.mean([np.array_equal(s.flagged, hit) for s in signals])
+    assert exact >= 0.9
+    assert all(max(s.district_severity, key=s.district_severity.get) == "D07" for s in signals)
+
+
+def test_twenty_district_alarms_do_not_multiply_false_alarms():
+    signals, _ = _district_scores(0.0)
+    assert np.mean([s.severity >= 0.88 for s in signals]) <= 0.2

@@ -51,6 +51,8 @@ MIN_SPREAD = 0.5  # of the typical quiet value, per channel
 MIN_BLEND_SD = 0.25  # of one quiet range, for the blended score
 MIN_INPUT_MONTHS = 12  # quiet readings the input channel needs before it counts
 
+PRIOR_MONTHS = 12  # weight of the whole panel against one series or district
+
 # Repairs deep enough that lingering error from before them is no longer news.
 STRUCTURAL_TIERS = ("lowrank", "full", "lora", "lora_replay")
 
@@ -69,6 +71,10 @@ class DriftSignal:
     raw_persistent: float
     series_z: np.ndarray | None = None
     """Per-series standardised residual, used to scope a targeted adaptation."""
+    district_severity: dict[str, float] | None = None
+    """Each district's own score, when districts are scored separately."""
+    flagged: np.ndarray | None = None
+    """Boolean mask of the series in alarmed districts, likewise."""
 
     def drifting_series(self, z_threshold: float = 1.5) -> np.ndarray | None:
         """Boolean mask of series under *persistent* drift.
@@ -83,6 +89,8 @@ class DriftSignal:
         that noise, and is then wrong in the other direction when they regress
         to the mean next month.
         """
+        if self.flagged is not None:
+            return self.flagged
         if self.series_z is None:
             return None
         return self.series_z >= z_threshold
@@ -365,3 +373,82 @@ class SeverityDetector:
         if tier in STRUCTURAL_TIERS:
             target = float(np.mean(self._null_persist)) if self._null_persist.size else 0.0
             self._ewma = target
+
+
+@dataclass
+class DistrictDetector:
+    """One score per district, like a smoke alarm in every flat.
+
+    A single score for the whole panel waters down a disaster that hits one
+    district. Here each district is judged on its own forecast errors, and the
+    month's severity is the highest district score.
+
+    Many alarms would normally mean many false alarms. So a district is not
+    compared with its own ordinary months but with the *worst district* of each
+    ordinary month: 0.88 means that in about 88% of ordinary months no district
+    anywhere would look this bad. The false-alarm rate therefore stays about the
+    same however many districts there are.
+
+    The panel-wide readings (including the change-in-inputs channel) are still
+    taken, for the log. They do not affect the score.
+
+    Args:
+        alarm: district score from which its series count as affected.
+    """
+
+    alarm: float = 0.88
+
+    _panel_wide: SeverityDetector = field(default_factory=SeverityDetector)
+    _names: list[str] = field(default_factory=list)
+    _members: np.ndarray | None = None  # (districts, series), 1 where it belongs
+    _scale: np.ndarray | None = None
+    _typical: np.ndarray | None = None
+    _quiet_worst: np.ndarray = field(default_factory=lambda: np.empty(0))
+
+    def calibrate(
+        self,
+        panel: Panel,
+        builder: FeatureBuilder,
+        residuals: dict[int, np.ndarray],
+        times: list[int],
+    ) -> None:
+        """Learn ordinary error sizes; arguments as in :class:`SeverityDetector`."""
+        self._panel_wide.calibrate(panel, builder, residuals, times)
+        own = np.array([k.district for k in panel.series])
+        self._names = panel.districts()
+        self._members = np.stack([(own == d).astype(float) for d in self._names])
+
+        quiet = np.stack([residuals[t] for t in sorted(times)])
+        n = len(quiet)
+        mad = 1.4826 * np.median(np.abs(quiet - np.median(quiet, axis=0)), axis=0)
+        mad = np.where(mad > 1e-6, mad, quiet.std(axis=0))
+        # A year of months is too few to trust one series' scale or one
+        # district's typical level alone, so both lean on the whole panel's.
+        middle = float(np.median(mad[mad > 0])) if (mad > 0).any() else 1.0
+        self._scale = np.sqrt((n * mad**2 + PRIOR_MONTHS * middle**2) / (n + PRIOR_MONTHS))
+        self._typical = np.ones(len(self._names))
+        level = self._statistic(quiet)
+        shared = float(level.mean())
+        self._typical = (n * level.mean(axis=0) / shared + PRIOR_MONTHS) / (n + PRIOR_MONTHS)
+        self._quiet_worst = np.log(self._statistic(quiet).max(axis=1))
+
+    def _statistic(self, residual: np.ndarray) -> np.ndarray:
+        """``(..., districts)`` error size, higher when all services move together."""
+        z = residual / self._scale
+        count = self._members.sum(axis=1)
+        size = np.abs(z) @ self._members.T / count
+        together = np.abs(z @ self._members.T) / count
+        return 0.5 * (size + together) / self._typical
+
+    def update(self, t: int, X: np.ndarray, residual: np.ndarray) -> DriftSignal:
+        """Grade month ``t``; arguments as in :class:`SeverityDetector`."""
+        signal = self._panel_wide.update(t, X, residual)
+        level = np.log(np.maximum(self._statistic(residual), 1e-9))
+        scores = np.array([chance_ordinary_is_lower(v, self._quiet_worst) for v in level])
+        signal.severity = float(scores.max())
+        signal.district_severity = dict(zip(self._names, scores.tolist()))
+        signal.flagged = (scores >= self.alarm) @ self._members > 0
+        return signal
+
+    def note_adaptation(self, tier: str) -> None:
+        self._panel_wide.note_adaptation(tier)
