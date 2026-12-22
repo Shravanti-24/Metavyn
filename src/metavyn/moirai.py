@@ -105,7 +105,9 @@ class MoiraiForecaster(AdaptiveForecaster):
         self.adapt_window = adapt_window
         self.steps = steps
         self.batch_size = batch_size
-        self.lr = {"head": 1e-3, "lora": 1e-3, "lora_replay": 1e-3, "full": 1e-4, **(lr or {})}
+        # Picked on Tamil Nadu HMIS months before Nov 2015, with pretend shocks in
+        # districts the main test does not use. Stronger settings did more harm.
+        self.lr = {"head": 1e-4, "lora": 1e-4, "lora_replay": 1e-4, "full": 1e-6, **(lr or {})}
         self.anchor = anchor
         self.n_samples = n_samples
         self.z_threshold = z_threshold

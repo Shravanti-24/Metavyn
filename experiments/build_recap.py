@@ -2,6 +2,7 @@
 
     python experiments/build_recap.py practice
     python experiments/build_recap.py hmis --csv path/to/tn_hmis_district_monthly.csv
+    python experiments/build_recap.py hmis --model moirai --csv ...   # needs the moirai extra
 
 ``practice``: made-up data. Its flood lands at month 84, and the timeline is
 labelled so that month reads as December 2015. The app says on every screen
@@ -21,6 +22,7 @@ from metavyn.features import FeatureSpec
 from metavyn.hmis import load_hmis_csv
 from metavyn.recap import RecapEvent, RecapSpec, build_recap, write_recap
 from metavyn.ridge import GlobalRidge
+from metavyn.router import moirai_policy_suite
 from metavyn.synthetic import regime_scenario
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,7 +47,7 @@ def practice(seed: int) -> Path:
     return write_recap(build_recap(panel, spec), OUT / "practice.json")
 
 
-def hmis(csv: str, start: str, train_until: str) -> Path:
+def hmis(csv: str, start: str, train_until: str, model: str) -> Path:
     panel, months = load_hmis_csv(csv, start=start)
     flood = months.index("2015-12")
     present = tuple(d for d in FLOODED if d in panel.districts())
@@ -69,9 +71,17 @@ def hmis(csv: str, start: str, train_until: str) -> Path:
         ],
         is_real_data=True,
     )
-    recap = build_recap(
-        panel, spec, make_model=lambda: GlobalRidge(spec=FeatureSpec(exog_names=()))
-    )
+    if model == "moirai":
+        from metavyn.moirai import MoiraiForecaster
+
+        pretrained = MoiraiForecaster()
+        recap = build_recap(
+            panel, spec, make_model=pretrained.clone, policy=moirai_policy_suite()["metavyn"]
+        )
+    else:
+        recap = build_recap(
+            panel, spec, make_model=lambda: GlobalRidge(spec=FeatureSpec(exog_names=()))
+        )
     return write_recap(recap, OUT / "hmis.json")
 
 
@@ -88,8 +98,12 @@ def main() -> None:
         default="2015-11",
         help="first replayed month; the earliest the detector allows is about 31 months in",
     )
+    h.add_argument("--model", choices=("ridge", "moirai"), default="ridge")
     args = parser.parse_args()
-    path = practice(args.seed) if args.source == "practice" else hmis(args.csv, args.start, args.train_until)
+    if args.source == "practice":
+        path = practice(args.seed)
+    else:
+        path = hmis(args.csv, args.start, args.train_until, args.model)
     print(f"wrote {path} ({path.stat().st_size / 1024:.0f} KB)")
 
 

@@ -5,7 +5,8 @@
 Three cases:
 
 ``real``      the table as it is. Its December 2015 flood is not visible.
-``temporary`` the same table with a pretend shock planted in four districts:
+``temporary`` the same table with a pretend shock planted in four districts,
+              repeated for several choices of the four:
               demand collapses, overshoots, and settles within six months.
 ``lasting``   the same, but demand moves to a new level and stays there.
 
@@ -33,7 +34,7 @@ from metavyn.metrics import seasonal_naive_scale
 from metavyn.ridge import GlobalRidge
 from metavyn.router import moirai_policy_suite, policy_suite
 
-DISTRICTS = ("Chennai", "Kancheepuram", "Thiruvallur", "Cuddalore")
+FLOODED_2015 = ("Chennai", "Kancheepuram", "Thiruvallur", "Cuddalore")
 SHOCK, FIRST = "2015-12", "2015-11"
 CASES = ("real", "temporary", "lasting")
 # Months counted from the shock month; the plan reports these separately.
@@ -41,19 +42,24 @@ WINDOWS = {"all": (-99, 99), "shock month": (0, 1), "months 1-3": (1, 4), "month
            "months 7+": (7, 99)}
 
 
-def load(csv: str, case: str):
+def load(csv: str, case: str, placement: int):
+    """The panel, its month labels, and the four districts of interest."""
     panel, months = load_hmis_csv(csv, start="2013-04")
     shock = months.index(SHOCK)
+    struck = FLOODED_2015
+    if placement:
+        rng = np.random.default_rng(placement)
+        struck = tuple(rng.choice(panel.districts(), 4, replace=False).tolist())
     if case == "temporary":
-        panel = inject_shock(panel, DISTRICTS, shock, COLLAPSE_THEN_SPIKE)
+        panel = inject_shock(panel, struck, shock, COLLAPSE_THEN_SPIKE)
     elif case == "lasting":
-        panel = inject_shock(panel, DISTRICTS, shock, LASTING_RISE, lasting=True)
-    return panel, months
+        panel = inject_shock(panel, struck, shock, LASTING_RISE, lasting=True)
+    return panel, months, struck
 
 
-def run_one(job: tuple[str, str, str, str, str]) -> dict:
-    csv, case, name, checkpoint, out = job
-    panel, months = load(csv, case)
+def run_one(job: tuple[str, str, int, str, str, str]) -> dict:
+    csv, case, placement, name, checkpoint, out = job
+    panel, months, struck = load(csv, case, placement)
     first, shock = months.index(FIRST), months.index(SHOCK)
     if name.startswith("moirai/"):
         import torch
@@ -66,9 +72,9 @@ def run_one(job: tuple[str, str, str, str, str]) -> dict:
         model = MoiraiForecaster(checkpoint, scope="district" if policy == "metavyn" else "all")
         audit = None
         if policy == "metavyn":
-            path = Path(out) / f"decisions-{case}.sqlite"
+            path = Path(out) / f"decisions-{case}-{placement}.sqlite"
             path.unlink(missing_ok=True)
-            audit = AuditLog(path, case, months)
+            audit = AuditLog(path, f"{case}-{placement}", months)
         run = run_adaptive(panel, model, moirai_policy_suite()[policy], first, audit=audit)
     elif name.startswith("ridge/"):
         model = GlobalRidge(spec=FeatureSpec(exog_names=()))
@@ -79,7 +85,7 @@ def run_one(job: tuple[str, str, str, str, str]) -> dict:
 
     scale = seasonal_naive_scale(panel.values[:first], panel.season_length)
     err = np.abs(run.forecasts - run.actuals) / scale
-    hit = np.array([k.district in DISTRICTS for k in panel.series])
+    hit = np.array([k.district in struck for k in panel.series])
     since = np.array(run.times) - shock
     errors = {}
     for label, (lo, hi) in WINDOWS.items():
@@ -87,7 +93,7 @@ def run_one(job: tuple[str, str, str, str, str]) -> dict:
         errors[label] = {"struck": float(err[rows][:, hit].mean()),
                          "others": float(err[rows][:, ~hit].mean())}
     return {
-        "case": case, "model": name, "mase": run.report.mase, "coverage_80": run.report.coverage_80,
+        "case": case, "placement": placement, "struck": struck, "model": name, "mase": run.report.mase, "coverage_80": run.report.coverage_80,
         "errors": errors, "params_updated": run.total_params_updated,
         "repairs": run.n_adaptations, "seconds": run.adapt_seconds,
         "months": [months[t] for t in run.times], "tiers": run.tiers,
@@ -101,29 +107,36 @@ def main() -> None:
     parser.add_argument("--csv", required=True)
     parser.add_argument("--checkpoint", default="Salesforce/moirai-1.1-R-small")
     parser.add_argument("--out", default="results")
+    parser.add_argument("--placements", type=int, default=5, help="choices of struck districts")
     parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()
     Path(args.out).mkdir(parents=True, exist_ok=True)
     names = [b.name for b in default_baselines()] + ["ridge/frozen", "ridge/metavyn"]
     names = [f"moirai/{p}" for p in moirai_policy_suite()] + names
-    jobs = [(args.csv, c, n, args.checkpoint, args.out) for n in names for c in CASES]
+    jobs = [
+        (args.csv, c, p, n, args.checkpoint, args.out)
+        for n in names for c in CASES for p in range(1 if c == "real" else args.placements)
+    ]
     with ProcessPoolExecutor(args.workers, mp_context=get_context("spawn")) as pool:
         results = list(pool.map(run_one, jobs))
     (Path(args.out) / "moirai.json").write_text(json.dumps(results, indent=1))
 
+    shown = list(WINDOWS)[1:]
     for case in CASES:
-        print(f"\n{case}: error (1.0 = as good as repeating last year)")
-        print(f"{'model':26}{'all':>7} | struck districts: "
-              + "".join(f"{w:>13}" for w in list(WINDOWS)[1:]) + " | others  params   repairs  80% range")
-        for r in results:
-            if r["case"] != case:
-                continue
-            e = r["errors"]
-            cov = f"{r['coverage_80']:.0%}"
-            print(f"{r['model']:26}{r['mase']:7.3f} | {'':18}"
-                  + "".join(f"{e[w]['struck']:13.3f}" for w in list(WINDOWS)[1:])
-                  + f" | {e['all']['others']:.3f} {r['params_updated']:>10} {r['repairs']:>5} {cov:>8}")
+        print(f"\n{case}: error, 1.0 = as good as repeating last year; mean over placements")
+        print(f"{'model':26}{'all':>7} | struck:" + "".join(f"{w:>13}" for w in shown)
+              + " | others      params  repairs  in 80% range")
+        for name in names:
+            rs = [r for r in results if r["case"] == case and r["model"] == name]
 
+            def mean(get):
+                return float(np.mean([get(r) for r in rs]))
+
+            print(f"{name:26}{mean(lambda r: r['mase']):7.3f} |        "
+                  + "".join(f"{mean(lambda r: r['errors'][w]['struck']):13.3f}" for w in shown)
+                  + f" | {mean(lambda r: r['errors']['all']['others']):.3f}"
+                  + f"{mean(lambda r: r['params_updated']):12.0f}{mean(lambda r: r['repairs']):9.1f}"
+                  + f"{mean(lambda r: r['coverage_80']):14.0%}")
 
 if __name__ == "__main__":
     main()
