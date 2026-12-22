@@ -13,7 +13,8 @@ dependencies = ["numpy>=1.26"]
 
 [project.optional-dependencies]
 dev = ["pytest>=7.4"]
-torch = ["torch>=2.0"]
+# uni2ts pins torch<2.5 and numpy 1.26, so use Python 3.11 or 3.12.
+moirai = ["uni2ts==2.0.0", "peft>=0.17,<0.18", "transformers<5"]
 
 [project.scripts]
 metavyn = "metavyn.cli:main"

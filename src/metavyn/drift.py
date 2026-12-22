@@ -43,6 +43,9 @@ REFERENCE_WINDOW = 12
 TAIL_FRACTION = 0.25
 EWMA_ALPHA = 0.35
 
+# Repairs deep enough that lingering error from before them is no longer news.
+STRUCTURAL_TIERS = ("lowrank", "full", "lora", "lora_replay")
+
 
 @dataclass
 class DriftSignal:
@@ -107,6 +110,20 @@ def rank_severity(value: float, null: np.ndarray) -> float:
         return 1.0
     excess = (value - float(null.max())) / spread
     return float(min(1.0, 1.0 - 0.05 * np.exp(-excess)))
+
+
+def surprise(value: float, null: np.ndarray) -> float:
+    """How far ``value`` sits from a quiet month, in units every channel shares.
+
+    0 is the typical quiet month and 1 the most extreme one seen during
+    calibration. Unlike a rank it has no ceiling, so a disturbance five times
+    larger than anything seen before still reads as five times larger.
+    """
+    if null.size == 0 or not np.isfinite(value):
+        return 0.0
+    middle = float(np.median(null))
+    spread = float(null.max()) - middle
+    return max(0.0, (value - middle) / spread) if spread > 0 else 0.0
 
 
 @dataclass
@@ -225,9 +242,10 @@ class SeverityDetector:
         self._null_persist = np.array([r[3] for r in settled])
         self._ewma = float(np.mean(self._null_persist)) if self._null_persist.size else 0.0
 
-        # Pass 2: calibrate the *combined* score as well. Each channel's rank is
-        # uniform over quiet months by construction, but their blend is not, so
-        # a threshold on the blend would not mean what it looks like. Ranking
+        # Pass 2: calibrate the *combined* score as well. The channels are
+        # blended as surprises, not ranks: ranks stop at 1, so blending them
+        # made a 60% collapse in demand score the same as a mildly odd month
+        # and the deepest repair tier could never fire. Ranking
         # the blend against its own quiet-month null makes a threshold read
         # approximately as a false-alarm rate. Only approximately: the null is
         # estimated on calibration months and scored in-sample, and later
@@ -237,16 +255,16 @@ class SeverityDetector:
         self._null_combined = np.array(
             [
                 self._combine(
-                    rank_severity(s_in, self._null_input) if ready else 0.0,
-                    rank_severity(s_re, self._null_resid),
-                    rank_severity(s_ph, self._null_persist),
+                    surprise(s_in, self._null_input) if ready else 0.0,
+                    surprise(s_re, self._null_resid),
+                    surprise(s_ph, self._null_persist),
                 )
                 for s_in, ready, s_re, s_ph in settled
             ]
         )
 
     def _combine(self, s_in: float, s_re: float, s_ph: float) -> float:
-        """Blend the three channel ranks into one raw score."""
+        """Blend the three channel surprises into one raw score."""
         instant = max(s_in, s_re)
         return self.weight_instant * instant + (1.0 - self.weight_instant) * s_ph
 
@@ -285,7 +303,12 @@ class SeverityDetector:
         s_re = rank_severity(raw_re, self._null_resid)
         s_ph = rank_severity(raw_ph, self._null_persist)
 
-        severity = rank_severity(self._combine(s_in, s_re, s_ph), self._null_combined)
+        combined = self._combine(
+            surprise(raw_in, self._null_input),
+            surprise(raw_re, self._null_resid),
+            surprise(raw_ph, self._null_persist),
+        )
+        severity = rank_severity(combined, self._null_combined)
         return DriftSignal(
             t=t,
             severity=float(np.clip(severity, 0.0, 1.0)),
@@ -304,6 +327,6 @@ class SeverityDetector:
         Without this the EWMA keeps reporting drift the model has already
         absorbed, and the router pays for the same shock several months running.
         """
-        if tier in ("lowrank", "full"):
+        if tier in STRUCTURAL_TIERS:
             target = float(np.mean(self._null_persist)) if self._null_persist.size else 0.0
             self._ewma = target

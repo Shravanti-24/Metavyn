@@ -93,3 +93,19 @@ def test_calibration_fails_when_the_panel_is_genuinely_too_short():
     model.fit(panel, 25)
     with pytest.raises(ValueError, match="months to calibrate on"):
         calibrate_detector(panel, model, SeverityDetector(), 25)
+
+
+def test_severity_keeps_growing_with_the_size_of_the_shock():
+    """A collapse must outscore a mildly odd month, or no tier can be chosen by size."""
+    from metavyn import GlobalRidge, inject_shock, make_panel
+    from metavyn.backtest import run_adaptive
+    from metavyn.router import MOIRAI_THRESHOLDS, NeverAdapt
+
+    panel, _ = make_panel(n_districts=12, n_periods=80, seed=3)
+    scores = []
+    for size in (0.0, 0.5, 1.0, 3.0):
+        hit = inject_shock(panel, ("D00", "D01", "D02", "D03"), 70, profile=(3.0,), size=size)
+        run = run_adaptive(hit, GlobalRidge(), NeverAdapt(), 70)
+        scores.append(run.signals[0].severity)
+    assert scores == sorted(scores) and scores[0] < scores[-1]
+    assert scores[-1] >= MOIRAI_THRESHOLDS[0][0]

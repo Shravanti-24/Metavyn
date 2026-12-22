@@ -12,12 +12,12 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .base import DEFAULT_QUANTILES, Forecaster
+from .audit import AuditLog
+from .base import DEFAULT_QUANTILES, AdaptiveForecaster, Forecaster
 from .drift import DriftSignal, SeverityDetector
 from .features import MIN_HISTORY
 from .metrics import ErrorReport, evaluate, seasonal_naive_scale
 from .panel import Panel
-from .ridge import GlobalRidge
 from .router import Policy
 
 DEFAULT_CALIBRATION_MONTHS = 36
@@ -39,6 +39,7 @@ class RunResult:
     tiers: list[str] = field(default_factory=list)
     params_updated: list[int] = field(default_factory=list)
     adapt_seconds: float = 0.0
+    repaired_districts: list[tuple[str, ...]] = field(default_factory=list)
 
     @property
     def total_params_updated(self) -> int:
@@ -110,7 +111,7 @@ def run_baseline(
 
 def calibrate_detector(
     panel: Panel,
-    forecaster: GlobalRidge,
+    forecaster: AdaptiveForecaster,
     detector: SeverityDetector,
     train_end: int,
     calibration_months: int = DEFAULT_CALIBRATION_MONTHS,
@@ -158,7 +159,7 @@ def calibrate_detector(
 
 def run_adaptive(
     panel: Panel,
-    forecaster: GlobalRidge,
+    forecaster: AdaptiveForecaster,
     policy: Policy,
     train_end: int,
     *,
@@ -166,6 +167,7 @@ def run_adaptive(
     quantiles: tuple[float, ...] = DEFAULT_QUANTILES,
     label: str | None = None,
     calibration_months: int = DEFAULT_CALIBRATION_MONTHS,
+    audit: AuditLog | None = None,
 ) -> RunResult:
     """Backtest an adaptive forecaster under one policy.
 
@@ -178,6 +180,7 @@ def run_adaptive(
         quantiles: quantile levels to score.
         label: name for the results table.
         calibration_months: in-sample months used for the drift null.
+        audit: decision log to write every month's decision to.
     """
     forecaster.fit(panel, train_end)
     policy.reset()
@@ -185,7 +188,7 @@ def run_adaptive(
     calibrate_detector(panel, forecaster, detector, train_end, calibration_months)
 
     times = list(range(train_end, panel.T))
-    preds, qpreds, signals, tiers, costs = [], [], [], [], []
+    preds, qpreds, signals, tiers, costs, repaired = [], [], [], [], [], []
     adapt_seconds = 0.0
 
     for t in times:
@@ -203,12 +206,18 @@ def run_adaptive(
         X = forecaster.builder.row(panel, t)
         signal = detector.update(t, X, resid)
         tier = policy.route(signal)
-        result = forecaster.adapt(panel, t, tier, affected=signal.drifting_series())
+        version_before = forecaster.version
+        result = forecaster.adapt(
+            panel, t, tier, affected=signal.drifting_series(), series_z=signal.series_z
+        )
         detector.note_adaptation(tier)
+        if audit is not None:
+            audit.record(signal, tier, result, version_before, forecaster.version)
 
         signals.append(signal)
         tiers.append(result.tier)
         costs.append(result.n_params_updated)
+        repaired.append(result.districts)
         adapt_seconds += result.wall_seconds
 
     actuals = np.stack([panel.values[t] for t in times])
@@ -234,6 +243,7 @@ def run_adaptive(
         tiers=tiers,
         params_updated=costs,
         adapt_seconds=adapt_seconds,
+        repaired_districts=repaired,
     )
 
 

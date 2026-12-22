@@ -20,11 +20,11 @@ from pathlib import Path
 import numpy as np
 
 from .backtest import run_adaptive
-from .base import DEFAULT_QUANTILES
+from .base import DEFAULT_QUANTILES, AdaptiveForecaster
 from .metrics import seasonal_naive_scale
 from .panel import Panel
 from .ridge import GlobalRidge
-from .router import NeverAdapt, SeverityRouter
+from .router import NeverAdapt, Policy, SeverityRouter
 
 RECAP_VERSION = 1
 
@@ -33,6 +33,9 @@ TIER_PLAIN = {
     "bias": "Small nudge (per-series offsets)",
     "local_lowrank": "Targeted fix (only the districts that moved)",
     "lowrank": "Medium repair (small shared update)",
+    "head": "Small repair (output layer only)",
+    "lora": "Medium repair (small add-ons)",
+    "lora_replay": "Deep repair (add-ons, while revising normal months)",
     "full": "Full refit with memory of the past",
 }
 
@@ -74,17 +77,19 @@ def build_recap(
     spec: RecapSpec,
     *,
     horizon: int = 1,
-    make_model: Callable[[], GlobalRidge] | None = None,
+    make_model: Callable[[], AdaptiveForecaster] | None = None,
+    policy: Policy | None = None,
 ) -> dict:
     """Replay ``panel`` month by month with Metavyn and a frozen model.
 
     ``make_model`` returns a fresh, unfitted forecaster; the default is the
-    standard ridge, which expects a ``rainfall`` driver on the panel.
+    standard ridge, which expects a ``rainfall`` driver on the panel. ``policy``
+    must route to tiers that model has; the default suits the ridge.
     """
     end = spec.train_end
     make_model = make_model or (lambda: GlobalRidge(horizon=horizon))
     frozen = run_adaptive(panel, make_model(), NeverAdapt(), end, label="frozen")
-    metavyn = run_adaptive(panel, make_model(), SeverityRouter(), end, label="metavyn")
+    metavyn = run_adaptive(panel, make_model(), policy or SeverityRouter(), end, label="metavyn")
     scale = seasonal_naive_scale(panel.values[:end], panel.season_length)
     lo = DEFAULT_QUANTILES.index(0.1)
     hi = DEFAULT_QUANTILES.index(0.9)
@@ -118,7 +123,7 @@ def build_recap(
         zip(metavyn.signals, metavyn.tiers, metavyn.params_updated)
     ):
         flagged = sig.drifting_series()
-        moved = (
+        moved = list(metavyn.repaired_districts[i]) or (
             sorted({panel.series[j].district for j in np.flatnonzero(flagged)})
             if flagged is not None
             else []

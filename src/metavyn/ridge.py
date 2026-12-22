@@ -3,7 +3,7 @@
 This is the MVP backbone. It is deliberately not a transformer: the claim under
 test is about *routing drift severity to depth of adaptation*, and that claim is
 backbone-agnostic. A closed-form linear model makes the routing loop fast,
-deterministic and testable, and :mod:`metavyn.torch_backbone` slots a transformer
+deterministic and testable, and :mod:`metavyn.moirai` slots a transformer
 with real LoRA adapters into the same interface when torch is available.
 
 The adaptation ladder mirrors parameter-efficient fine-tuning:
@@ -28,14 +28,14 @@ import time
 
 import numpy as np
 
-from .base import DEFAULT_QUANTILES, AdaptationResult, Forecaster
+from .base import DEFAULT_QUANTILES, AdaptationResult, AdaptiveForecaster
 from .features import MIN_HISTORY, FeatureBuilder, FeatureSpec
 from .panel import Panel
 
 TIERS = ("none", "bias", "local_lowrank", "lowrank", "full")
 
 
-class GlobalRidge(Forecaster):
+class GlobalRidge(AdaptiveForecaster):
     """Pooled ridge regression in ``log1p`` space with per-series intercepts.
 
     Args:
@@ -272,6 +272,7 @@ class GlobalRidge(Forecaster):
         t: int,
         tier: str,
         affected: np.ndarray | None = None,
+        series_z: np.ndarray | None = None,
     ) -> AdaptationResult:
         """Apply ``tier`` using data up to and including ``t``.
 
@@ -281,6 +282,7 @@ class GlobalRidge(Forecaster):
             tier: one of :data:`TIERS`.
             affected: optional ``(N,)`` boolean mask of drifting series, used
                 by the scoped ``local_lowrank`` tier.
+            series_z: accepted for interface compatibility; not used.
 
         Returns:
             What was updated and what it cost.

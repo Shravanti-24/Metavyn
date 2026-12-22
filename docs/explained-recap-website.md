@@ -20,6 +20,10 @@ through a cricket match highlight reel. You press Play, and each month you see:
   exactly as it was trained. It is the "control group", like the student who
   doesn't revise, so we can tell whether revising actually helped.
 
+In the real-records replay both now use **Moirai**, the ready-trained forecaster
+from the project plan ([explained here](explained-forecaster.md)). The practice
+run still uses the older, simpler forecaster.
+
 Until Metavyn makes its first repair the two are identical, so the orange line
 sits hidden under the blue one.
 
@@ -80,9 +84,9 @@ That's the claim to make in reviews.
 ## How to update it
 
 ```bash
-pip install -e .
+pip install -e ".[moirai]"
 python experiments/build_recap.py practice
-python experiments/build_recap.py hmis --csv tn_hmis_district_monthly_2008-04_2017-03.csv
+python experiments/build_recap.py hmis --model moirai --csv tn_hmis_district_monthly_2008-04_2017-03.csv
 streamlit run app/streamlit_app.py    # look at it on your own computer
 git add app/recaps && git commit -m "Refresh recap" && git push
 ```

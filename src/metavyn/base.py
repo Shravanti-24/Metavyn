@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .features import FeatureBuilder
 from .panel import Panel
 
 DEFAULT_QUANTILES: tuple[float, ...] = (0.1, 0.25, 0.5, 0.75, 0.9)
@@ -27,18 +28,22 @@ class AdaptationResult:
             than assumed.
         wall_seconds: time spent adapting.
         note: optional detail for the run log.
+        districts: districts the repair was trained on, when it was scoped.
     """
 
     tier: str
     n_params_updated: int
     wall_seconds: float
     note: str = ""
+    districts: tuple[str, ...] = ()
 
 
 class Forecaster(abc.ABC):
     """A panel forecaster that predicts every series one month ahead."""
 
     name: str = "forecaster"
+    version: str = "initial"
+    """Identifies the exact weights in use, for the decision log."""
 
     @abc.abstractmethod
     def fit(self, panel: Panel, end: int) -> None:
@@ -93,11 +98,36 @@ class Forecaster(abc.ABC):
         t: int,
         tier: str,
         affected: np.ndarray | None = None,
+        series_z: np.ndarray | None = None,
     ) -> AdaptationResult:
-        """Apply an adaptation tier. Static models ignore this."""
+        """Apply an adaptation tier. Static models ignore this.
+
+        ``affected`` flags the drifting series; ``series_z`` is the smoothed
+        standardised error behind those flags, for models that scope repairs
+        their own way.
+        """
         return AdaptationResult(tier="none", n_params_updated=0, wall_seconds=0.0)
 
     @property
     def n_parameters(self) -> int:
         """Total trainable parameters, for cost accounting."""
         return 0
+
+
+class AdaptiveForecaster(Forecaster):
+    """What the monthly loop needs from a model it can watch and repair.
+
+    Implemented by :class:`~metavyn.ridge.GlobalRidge` and
+    :class:`~metavyn.moirai.MoiraiForecaster`.
+    """
+
+    builder: FeatureBuilder
+    """Features the drift detector watches; scale-frozen by ``fit``."""
+
+    @abc.abstractmethod
+    def clone(self) -> AdaptiveForecaster:
+        """An unfitted, unrepaired copy with the same configuration."""
+
+    @abc.abstractmethod
+    def _predict_log(self, panel: Panel, t: int) -> np.ndarray:
+        """``(N,)`` point forecast for ``t`` in ``log1p`` space."""
