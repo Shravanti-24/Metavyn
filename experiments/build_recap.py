@@ -18,6 +18,7 @@ import argparse
 from datetime import date
 from pathlib import Path
 
+from metavyn.drift import DistrictDetector
 from metavyn.features import FeatureSpec
 from metavyn.hmis import load_hmis_csv
 from metavyn.recap import RecapEvent, RecapSpec, build_recap, write_recap
@@ -76,7 +77,8 @@ def hmis(csv: str, start: str, train_until: str, model: str) -> Path:
 
         pretrained = MoiraiForecaster()
         recap = build_recap(
-            panel, spec, make_model=pretrained.clone, policy=moirai_policy_suite()["metavyn"]
+            panel, spec, make_model=pretrained.clone, policy=moirai_policy_suite()["metavyn"],
+            make_detector=DistrictDetector,
         )
     else:
         recap = build_recap(

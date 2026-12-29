@@ -21,6 +21,7 @@ import numpy as np
 
 from .backtest import run_adaptive
 from .base import DEFAULT_QUANTILES, AdaptiveForecaster
+from .drift import DistrictDetector, SeverityDetector
 from .metrics import seasonal_naive_scale
 from .panel import Panel
 from .ridge import GlobalRidge
@@ -79,17 +80,24 @@ def build_recap(
     horizon: int = 1,
     make_model: Callable[[], AdaptiveForecaster] | None = None,
     policy: Policy | None = None,
+    make_detector: Callable[[], SeverityDetector | DistrictDetector] = SeverityDetector,
 ) -> dict:
     """Replay ``panel`` month by month with Metavyn and a frozen model.
 
     ``make_model`` returns a fresh, unfitted forecaster; the default is the
     standard ridge, which expects a ``rainfall`` driver on the panel. ``policy``
     must route to tiers that model has; the default suits the ridge.
+    ``make_detector`` picks one score for the panel or one per district.
     """
     end = spec.train_end
     make_model = make_model or (lambda: GlobalRidge(horizon=horizon))
-    frozen = run_adaptive(panel, make_model(), NeverAdapt(), end, label="frozen")
-    metavyn = run_adaptive(panel, make_model(), policy or SeverityRouter(), end, label="metavyn")
+    frozen = run_adaptive(
+        panel, make_model(), NeverAdapt(), end, label="frozen", detector=make_detector()
+    )
+    metavyn = run_adaptive(
+        panel, make_model(), policy or SeverityRouter(), end, label="metavyn",
+        detector=make_detector(),
+    )
     scale = seasonal_naive_scale(panel.values[:end], panel.season_length)
     lo = DEFAULT_QUANTILES.index(0.1)
     hi = DEFAULT_QUANTILES.index(0.9)

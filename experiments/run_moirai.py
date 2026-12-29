@@ -27,6 +27,7 @@ import numpy as np
 from metavyn.audit import AuditLog
 from metavyn.backtest import run_adaptive, run_baseline
 from metavyn.baselines import default_baselines
+from metavyn.drift import DistrictDetector
 from metavyn.features import FeatureSpec
 from metavyn.hmis import load_hmis_csv
 from metavyn.inject import COLLAPSE_THEN_SPIKE, LASTING_RISE, inject_shock
@@ -75,7 +76,10 @@ def run_one(job: tuple[str, str, int, str, str, str]) -> dict:
             path = Path(out) / f"decisions-{case}-{placement}.sqlite"
             path.unlink(missing_ok=True)
             audit = AuditLog(path, f"{case}-{placement}", months)
-        run = run_adaptive(panel, model, moirai_policy_suite()[policy], first, audit=audit)
+        run = run_adaptive(
+            panel, model, moirai_policy_suite()[policy], first,
+            detector=DistrictDetector(), audit=audit,
+        )
     elif name.startswith("ridge/"):
         model = GlobalRidge(spec=FeatureSpec(exog_names=()))
         run = run_adaptive(panel, model, policy_suite()[name.split("/")[1]], first)

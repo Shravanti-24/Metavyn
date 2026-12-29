@@ -24,15 +24,17 @@ Three channels are tracked, then graded into one severity score in ``[0, 1]``:
     An EWMA of the residual statistic, which separates a one-month spike from a
     sustained regime change.
 
-Severity is the calibrated rank of each statistic against a null distribution
-collected during a quiet burn-in, so the thresholds downstream read as
-false-alarm rates rather than as raw, unit-dependent numbers.
+Each channel is measured by how far outside its quiet months it is, the three are
+blended, and severity is the chance that an ordinary month would score lower.
+That chance allows for how few quiet months there were to learn from, so a short
+history makes the score more cautious instead of more excitable.
 """
 
 from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
+from math import exp, lgamma, log, pi
 
 import numpy as np
 
@@ -42,6 +44,14 @@ from .panel import Panel
 REFERENCE_WINDOW = 12
 TAIL_FRACTION = 0.25
 EWMA_ALPHA = 0.35
+
+# With few quiet months, the ones seen can look alike by luck, and then any
+# ordinary wobble looks enormous. These keep the yardstick from getting that small.
+MIN_SPREAD = 0.5  # of the typical quiet value, per channel
+MIN_BLEND_SD = 0.25  # of one quiet range, for the blended score
+MIN_INPUT_MONTHS = 12  # quiet readings the input channel needs before it counts
+
+PRIOR_MONTHS = 12  # weight of the whole panel against one series or district
 
 # Repairs deep enough that lingering error from before them is no longer news.
 STRUCTURAL_TIERS = ("lowrank", "full", "lora", "lora_replay")
@@ -61,6 +71,10 @@ class DriftSignal:
     raw_persistent: float
     series_z: np.ndarray | None = None
     """Per-series standardised residual, used to scope a targeted adaptation."""
+    district_severity: dict[str, float] | None = None
+    """Each district's own score, when districts are scored separately."""
+    flagged: np.ndarray | None = None
+    """Boolean mask of the series in alarmed districts, likewise."""
 
     def drifting_series(self, z_threshold: float = 1.5) -> np.ndarray | None:
         """Boolean mask of series under *persistent* drift.
@@ -75,6 +89,8 @@ class DriftSignal:
         that noise, and is then wrong in the other direction when they regress
         to the mean next month.
         """
+        if self.flagged is not None:
+            return self.flagged
         if self.series_z is None:
             return None
         return self.series_z >= z_threshold
@@ -116,14 +132,34 @@ def surprise(value: float, null: np.ndarray) -> float:
     """How far ``value`` sits from a quiet month, in units every channel shares.
 
     0 is the typical quiet month and 1 the most extreme one seen during
-    calibration. Unlike a rank it has no ceiling, so a disturbance five times
-    larger than anything seen before still reads as five times larger.
+    calibration (or ``MIN_SPREAD`` above typical, if that is further). Unlike a
+    rank it has no ceiling, so a disturbance five times larger than anything
+    seen before still reads as five times larger.
     """
     if null.size == 0 or not np.isfinite(value):
         return 0.0
     middle = float(np.median(null))
-    spread = float(null.max()) - middle
+    spread = max(float(null.max()) - middle, MIN_SPREAD * abs(middle))
     return max(0.0, (value - middle) / spread) if spread > 0 else 0.0
+
+
+def chance_ordinary_is_lower(value: float, quiet: np.ndarray) -> float:
+    """Probability that one more quiet month would score below ``value``.
+
+    The Student-t prediction interval for a new observation. Its tails widen as
+    ``quiet`` gets shorter, which is what stops a handful of quiet months from
+    producing confident alarms.
+    """
+    n = quiet.size
+    if n < 2:
+        return 0.0
+    sd = max(float(quiet.std(ddof=1)), MIN_BLEND_SD) * (1.0 + 1.0 / n) ** 0.5
+    x, df = (value - float(quiet.mean())) / sd, n - 1
+    grid = np.linspace(0.0, min(abs(x), 60.0), 4001)
+    scale = exp(lgamma((df + 1) / 2) - lgamma(df / 2) - 0.5 * log(df * pi))
+    density = scale * (1.0 + grid**2 / df) ** (-(df + 1) / 2)
+    area = float(((density[1:] + density[:-1]) / 2 * np.diff(grid)).sum())
+    return 0.5 + area if x >= 0 else 0.5 - area
 
 
 @dataclass
@@ -245,8 +281,8 @@ class SeverityDetector:
         # Pass 2: calibrate the *combined* score as well. The channels are
         # blended as surprises, not ranks: ranks stop at 1, so blending them
         # made a 60% collapse in demand score the same as a mildly odd month
-        # and the deepest repair tier could never fire. Ranking
-        # the blend against its own quiet-month null makes a threshold read
+        # and the deepest repair tier could never fire. Judging
+        # the blend against its own quiet months makes a threshold read
         # approximately as a false-alarm rate. Only approximately: the null is
         # estimated on calibration months and scored in-sample, and later
         # months differ from them anyway as trend accumulates, so the realised
@@ -255,13 +291,19 @@ class SeverityDetector:
         self._null_combined = np.array(
             [
                 self._combine(
-                    surprise(s_in, self._null_input) if ready else 0.0,
+                    self._input_surprise(s_in) if ready else 0.0,
                     surprise(s_re, self._null_resid),
                     surprise(s_ph, self._null_persist),
                 )
                 for s_in, ready, s_re, s_ph in settled
             ]
         )
+
+    def _input_surprise(self, value: float) -> float:
+        """The input channel's surprise, or 0 while it has seen too little to judge."""
+        if self._null_input.size < MIN_INPUT_MONTHS:
+            return 0.0
+        return surprise(value, self._null_input)
 
     def _combine(self, s_in: float, s_re: float, s_ph: float) -> float:
         """Blend the three channel surprises into one raw score."""
@@ -299,16 +341,17 @@ class SeverityDetector:
             )
         series_z = self._series_ewma.copy()
 
-        s_in = rank_severity(raw_in, self._null_input)
+        counts = self._null_input.size >= MIN_INPUT_MONTHS
+        s_in = rank_severity(raw_in, self._null_input) if counts else 0.0
         s_re = rank_severity(raw_re, self._null_resid)
         s_ph = rank_severity(raw_ph, self._null_persist)
 
         combined = self._combine(
-            surprise(raw_in, self._null_input),
+            self._input_surprise(raw_in),
             surprise(raw_re, self._null_resid),
             surprise(raw_ph, self._null_persist),
         )
-        severity = rank_severity(combined, self._null_combined)
+        severity = chance_ordinary_is_lower(combined, self._null_combined)
         return DriftSignal(
             t=t,
             severity=float(np.clip(severity, 0.0, 1.0)),
@@ -330,3 +373,82 @@ class SeverityDetector:
         if tier in STRUCTURAL_TIERS:
             target = float(np.mean(self._null_persist)) if self._null_persist.size else 0.0
             self._ewma = target
+
+
+@dataclass
+class DistrictDetector:
+    """One score per district, like a smoke alarm in every flat.
+
+    A single score for the whole panel waters down a disaster that hits one
+    district. Here each district is judged on its own forecast errors, and the
+    month's severity is the highest district score.
+
+    Many alarms would normally mean many false alarms. So a district is not
+    compared with its own ordinary months but with the *worst district* of each
+    ordinary month: 0.88 means that in about 88% of ordinary months no district
+    anywhere would look this bad. The false-alarm rate therefore stays about the
+    same however many districts there are.
+
+    The panel-wide readings (including the change-in-inputs channel) are still
+    taken, for the log. They do not affect the score.
+
+    Args:
+        alarm: district score from which its series count as affected.
+    """
+
+    alarm: float = 0.88
+
+    _panel_wide: SeverityDetector = field(default_factory=SeverityDetector)
+    _names: list[str] = field(default_factory=list)
+    _members: np.ndarray | None = None  # (districts, series), 1 where it belongs
+    _scale: np.ndarray | None = None
+    _typical: np.ndarray | None = None
+    _quiet_worst: np.ndarray = field(default_factory=lambda: np.empty(0))
+
+    def calibrate(
+        self,
+        panel: Panel,
+        builder: FeatureBuilder,
+        residuals: dict[int, np.ndarray],
+        times: list[int],
+    ) -> None:
+        """Learn ordinary error sizes; arguments as in :class:`SeverityDetector`."""
+        self._panel_wide.calibrate(panel, builder, residuals, times)
+        own = np.array([k.district for k in panel.series])
+        self._names = panel.districts()
+        self._members = np.stack([(own == d).astype(float) for d in self._names])
+
+        quiet = np.stack([residuals[t] for t in sorted(times)])
+        n = len(quiet)
+        mad = 1.4826 * np.median(np.abs(quiet - np.median(quiet, axis=0)), axis=0)
+        mad = np.where(mad > 1e-6, mad, quiet.std(axis=0))
+        # A year of months is too few to trust one series' scale or one
+        # district's typical level alone, so both lean on the whole panel's.
+        middle = float(np.median(mad[mad > 0])) if (mad > 0).any() else 1.0
+        self._scale = np.sqrt((n * mad**2 + PRIOR_MONTHS * middle**2) / (n + PRIOR_MONTHS))
+        self._typical = np.ones(len(self._names))
+        level = self._statistic(quiet)
+        shared = float(level.mean())
+        self._typical = (n * level.mean(axis=0) / shared + PRIOR_MONTHS) / (n + PRIOR_MONTHS)
+        self._quiet_worst = np.log(self._statistic(quiet).max(axis=1))
+
+    def _statistic(self, residual: np.ndarray) -> np.ndarray:
+        """``(..., districts)`` error size, higher when all services move together."""
+        z = residual / self._scale
+        count = self._members.sum(axis=1)
+        size = np.abs(z) @ self._members.T / count
+        together = np.abs(z @ self._members.T) / count
+        return 0.5 * (size + together) / self._typical
+
+    def update(self, t: int, X: np.ndarray, residual: np.ndarray) -> DriftSignal:
+        """Grade month ``t``; arguments as in :class:`SeverityDetector`."""
+        signal = self._panel_wide.update(t, X, residual)
+        level = np.log(np.maximum(self._statistic(residual), 1e-9))
+        scores = np.array([chance_ordinary_is_lower(v, self._quiet_worst) for v in level])
+        signal.severity = float(scores.max())
+        signal.district_severity = dict(zip(self._names, scores.tolist()))
+        signal.flagged = (scores >= self.alarm) @ self._members > 0
+        return signal
+
+    def note_adaptation(self, tier: str) -> None:
+        self._panel_wide.note_adaptation(tier)

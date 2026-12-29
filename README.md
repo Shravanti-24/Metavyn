@@ -18,8 +18,9 @@ how the project should be scoped.
 **On real Tamil Nadu records with the pretrained Moirai model**, forecasts are
 clearly better than the simple methods with no training at all, and the severity
 loop scores, repairs and logs end to end. The repairs have **not** been shown to
-improve forecasts on fresh data, and the score needs more than 12 calm months to
-calibrate. See [Moirai on real records](#moirai-on-real-records) and the
+improve forecasts on fresh data. Each district has its own severity score, which
+finds a collapse in a single district without adding false alarms, except in very
+noisy numbers. See [Moirai on real records](#moirai-on-real-records) and the
 plain-language guide, [docs/explained-forecaster.md](docs/explained-forecaster.md).
 
 ## Install and run
@@ -74,6 +75,7 @@ synthetic panel ──► forecaster ──► residuals ──► drift detecto
 | `moirai.py` | Frozen pretrained Moirai with its own repair ladder: output layer, LoRA, LoRA with replay |
 | `audit.py` | SQLite decision log: what was seen, what was repaired, and the model version before and after |
 | `inject.py` | Plants pretend shocks of known size in a real panel, for stress tests |
+| `drift.py` (`DistrictDetector`) | One severity score per district; used with Moirai |
 | `drift.py` | Three detection channels, graded into one calibrated severity score |
 | `router.py` | The policies being compared, including the ones from the literature |
 | `metrics.py` | MASE, sMAPE, pinball, coverage, and signed bias, segmented by intermittency |
@@ -94,7 +96,10 @@ synthetic panel ──► forecaster ──► residuals ──► drift detecto
 Three channels, each measured against a null distribution collected on quiet
 months, then blended and ranked. They are blended by how far outside normal they
 are, not by rank: ranks stop at 1, and blending them scored a 60% collapse in
-demand (0.965) about the same as an ordinary odd month (0.957).
+demand (0.965) about the same as an ordinary odd month (0.957). The final score
+is the chance that an ordinary month would score lower, and it allows for how
+few calm months there were to learn from. See
+[Does the score hold up?](#does-the-score-hold-up).
 
 - **input** — shift of the cross-sectional feature mean against the trailing
   twelve months. The reference *rolls*; against a fixed reference a slow trend
@@ -128,8 +133,8 @@ good as repeating last year's number.
 | frozen | 6.776 | 1.275 | 2.397 | 0 |
 | quarterly full retrain | 5.998 | 1.405 | 2.200 | 53,271,060 |
 | always LoRA | 5.726 | 1.652 | 1.835 | 1,253,376 |
-| detect, then full retrain | 5.699 | 1.473 | 2.184 | 21,308,347 |
-| **Metavyn** | 6.540 | **1.242** | 2.365 | 162,202 |
+| detect, then full retrain | **5.696** | 1.563 | 1.877 | 34,093,401 |
+| **Metavyn** | 6.195 | 1.812 | 2.290 | 275,517 |
 
 *Temporary*: demand falls to 40%, overshoots to 180%, settles in six months.
 *Lasting*: demand rises 60% and stays. For full retrains, repeated writes to the
@@ -139,16 +144,15 @@ What this supports, and what it does not:
 
 - **The short-history risk did not materialise.** Moirai beats every simple
   method here, so the TinyTimeMixer fallback is not needed.
-- **The router works as designed on the big shock.** In all five placements it
-  chose the deep repair in the shock month, then LoRA, then nothing, and always
-  included all four struck districts (with 2 to 6 others). It raised no alarm on
-  the unchanged records.
-- **It misses milder shocks.** The lasting 60% rise triggered a repair in only
-  two of five placements.
-- **The repairs help little.** About 3.5% less error in months 1-3 of the
-  temporary shock (better in all five placements), against 16% for a full
-  retrain, which changes about 130 times as many weights and is worse than
-  Metavyn in months 4-6. In the lasting case the gain is about 1%.
+- **The router and the district scores work as designed here.** In all ten
+  planted runs it chose the deep repair in the shock month, then mostly lighter
+  ones. Across 29 repairs it never touched an unstruck district, and it raised no
+  alarm on the unchanged records.
+- **The repairs do not pay off.** In the temporary shock they cut error by 9% in
+  months 1-3 but raise it by 42% in months 4-6, once demand has settled. Over the
+  whole replay that is slightly worse than leaving Moirai alone (0.789 against
+  0.776). In the lasting case they help by about 4% in months 1-3, and overall
+  the two are level.
 - As with ridge, much of the recovery is free: Moirai reads the recent months
   and adjusts by itself.
 
@@ -156,17 +160,74 @@ What this supports, and what it does not:
 failed.** Repairs changed struck-district error by −0.3% (90% interval −2.4% to
 +1.9%) over 16 varied planted shocks. A stronger version (rehearsed shocks, plus
 weighing repaired against original by recent accuracy) looked better on Tamil
-Nadu (−3.4%) but not here (−0.6%, −3.2% to +2.0%), so it is not included. The
-severity score flagged the real September 2014 flood (0.92, no alarm in the three
-months before), but with only 12 calibration months it read about 1.0 with no
-shock planted: the input channel had six calibration points, so its spread was
-tiny. Those false alarms mean repairs ran almost every month in the planted runs.
-Details: [docs/explained-repair-test.md](docs/explained-repair-test.md).
+Nadu (−3.4%) but not here (−0.6%, −3.2% to +2.0%), so it is not included. That
+run used the previous severity score, which gave constant false alarms there, so
+repairs ran almost every month. Details:
+[docs/explained-repair-test.md](docs/explained-repair-test.md).
 
-Caveats: the severity blend was fixed after a first run on this same test
-period exposed the flaw above, and is fragile with a short calibration window.
-Repair strength was tuned only on earlier months and other districts. One model size,
+Caveats: both severity scores were adjusted using this same test period. Repair
+strength was tuned only on earlier months and other districts. One model size,
 one random seed. The planted shocks are not evidence about any real disaster.
+
+### Does the score hold up?
+
+The previous version gave false alarms when it had few calm months to learn from.
+`experiments/check_severity.py` checks the fix, with pass marks set in advance.
+
+| | previous score | current score | pass mark |
+| --- | --- | --- | --- |
+| **Not used for adjusting: made-up panels, new seeds** | | | |
+| ordinary months reaching 0.88 | 32.5% | 7.9% | 12%, met |
+| the same, with 12-17 calm months | 61.8% | 13.9% | 12%, **just missed** |
+| ordinary months reaching 0.97 | 12.5% | 1.6% | 3%, met |
+| demand cut to 40% in 2 of 16 districts, caught | 62% | 18% | 70%, **missed** |
+| **Not used for adjusting: Brazil dengue** | | | |
+| highest score, January to March 2024 | 0.97 | 0.98 | 0.97, met |
+| **Used for adjusting: real health records** | | | |
+| Tamil Nadu, ordinary months reaching 0.88 | 0% | 0% | |
+| Tamil Nadu, demand cut to 70%, caught | 9% | 45% | |
+| J&K, ordinary months reaching 0.88 | 14% | 9% | |
+| J&K, demand cut to 40%, caught | 100% | 100% | |
+
+So false alarms are down about fourfold on fresh data, but the score misses local
+shocks when the numbers are very noisy, as the made-up panels are: their monthly
+counts commonly swing by half on their own. The previous score "caught" more there
+mostly by alarming a third of the time anyway. On steadier real health records it
+catches a 60% cut every time. One real cost: the September 2014 Kashmir flood,
+concentrated in one of 22 districts, now scores 0.879, just under the 0.88 cut
+point (0.92 before). The cut point was not moved to fit it. Scoring each district
+separately fixes this; see the next section. Brazil is used only to test the score.
+
+### One score, or one per district?
+
+`DistrictDetector` scores every district on its own errors and compares it with
+the *worst* district of each ordinary month, so more districts do not mean more
+false alarms. `experiments/check_districts.py` compares it with the single score
+above, on the same months and shocks. Pass marks were set in advance.
+
+**Not used for adjusting**: made-up panels, new seeds, 24 districts.
+
+| | steady: one score | steady: per district | jumpy: one score | jumpy: per district |
+| --- | --- | --- | --- | --- |
+| **False alarms**, months with any score at 0.88 | 4.5% | 3.3% | 5.3% | 4.5% |
+| False deep alarms, 0.97 | 1.1% | 0.2% | 1.8% | 0.4% |
+| **Missed**: one district cut to 40% | 64% | **0%** | 91% | 60% |
+| **Missed**: one district cut to 70% | 91% | 64% | 93% | 95% |
+| **Missed**: one district up 60% | 92% | 29% | 93% | 99% |
+| **Missed**: 3 districts cut to 70% | 86% | 29% | 92% | 93% |
+| **Missed**: half the districts cut to 70% | 5% | 1% | 85% | 69% |
+
+*Steady* forecasts typically miss by about 30% and *jumpy* ones by about 75%. The
+Tamil Nadu and J&K records are steadier than both (6% and 15%).
+
+Three of four pass marks were met. The fourth was not: Brazil's 2024 dengue
+epidemic raised an alarm (0.94) but not the 0.97 asked for, and the alarm lasted
+two months where the single score's lasted five. Each district score looks at one
+month only, so it is quicker to say a long epidemic has become normal. In all
+years, 25% of Brazil's months reach 0.88 against 27%; real epidemics are included.
+
+Changes in the inputs are still logged but no longer affect this score. That
+departs from the plan, which feeds both inputs and mistakes into it.
 
 ## What the MVP found (ridge, synthetic data)
 
@@ -177,11 +238,11 @@ never updated after training.
 
 | Policy | transient shock | regime change | short history | params written |
 | --- | --- | --- | --- | --- |
-| `quarterly_full` | **0.9334** (−0.46%) | 0.8963 (−0.22%) | **0.8882** (−0.86%) | 1376 |
-| `binary_full` | **0.9334** (−0.46%) | **0.8962** (−0.24%) | 0.8927 (−0.36%) | 968 |
+| `quarterly_full` | **0.9334** (−0.46%) | **0.8963** (−0.22%) | **0.8882** (−0.86%) | 1376 |
 | `always_full` | 0.9338 (−0.41%) | 0.8969 (−0.16%) | 0.8890 (−0.77%) | 4128 |
+| `binary_full` | 0.9342 (−0.37%) | 0.8966 (−0.19%) | 0.8940 (−0.21%) | 591 |
+| `metavyn` | 0.9364 (−0.14%) | 0.8995 (+0.14%) | 0.8946 (−0.14%) | 564 |
 | `frozen` | 0.9377 | 0.8983 | 0.8959 | 0 |
-| `metavyn` | 0.9387 (+0.10%) | 0.9016 (+0.37%) | 0.8936 (−0.26%) | 758 |
 | `always_lowrank` | 0.9476 (+1.05%) | 0.9151 (+1.87%) | 0.8977 (+0.20%) | 3648 |
 | `croston_sba` | 1.0246 | 1.0131 | 0.9559 | 0 |
 | `weighted_moving_average` | 1.1036 | 1.1187 | 1.1069 | 0 |
@@ -190,7 +251,7 @@ never updated after training.
 Seed standard deviation is 0.017–0.039, so **every adaptive policy is inside
 noise of the frozen model.** Full refits are very slightly ahead; every
 `always_lowrank` is slightly behind. The severity router's one real win is
-cost: it writes 758 parameters against 1376 for quarterly retraining, for
+cost: it writes 564 parameters against 1376 for quarterly retraining, for
 indistinguishable accuracy.
 
 ### 2. Why: lag features absorb the drift for free
@@ -239,17 +300,16 @@ Latency is measured from the shock month to the first severity reading ≥ 0.88.
 
 | Scenario | detection latency | false alarms on quiet months |
 | --- | --- | --- |
-| transient shock | 0.88 months | 26% |
-| regime change | 0.25 months | 20% |
-| short history (6 years) | 2.0 months | 5% |
+| transient shock | 4.9 months | 12% |
+| regime change | 0.4 months | 4% |
+| short history (6 years) | 1.0 months | 1% |
 
-Detection takes under a month on average when there is enough history to calibrate
-against, and degrades to two months on a realistic six-year extract. The
-false-alarm rates run well above nominal: severity is a rank against a null
-estimated from calibration months and scored in-sample, and later months drift
-away from that null as trend accumulates. Thresholds are therefore approximate
-false-alarm rates, not exact ones — measure with `backtest.false_alarm_rate`
-rather than assuming.
+False alarms are at or below the 12% that the 0.88 cut point implies. The price is
+speed on the short-lived shock: in some seeds it is lost in the noise, and the
+first alarm comes much later or for another reason. Before the score allowed for
+short calibration, the same rows read 0.88 months and 26%, 0.25 and 20%, 2.0 and
+5%. Thresholds are approximate false-alarm rates; measure with
+`backtest.false_alarm_rate` rather than assuming.
 
 ## What this means for the project
 
@@ -259,7 +319,7 @@ rather than assuming.
    refitted on post-change data cannot beat a frozen model, no policy can, and
    the experiment cannot answer the question it was built to answer.
 2. **The defensible contribution is cost, not accuracy.** Severity routing
-   matched quarterly retraining while writing 55% as many parameters. That is a
+   matched quarterly retraining while writing 41% as many parameters. That is a
    real claim, it is measurable, and it does not depend on winning on error.
 3. **A backbone with d=14 cannot demonstrate parameter efficiency.** A rank-4
    restriction of fourteen weights saves nothing worth having, and it cannot

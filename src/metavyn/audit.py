@@ -7,6 +7,7 @@ decision a reader needs to be able to check.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,6 +28,7 @@ CREATE TABLE IF NOT EXISTS decisions (
     tier TEXT NOT NULL,             -- the repair actually carried out
     routed_tier TEXT NOT NULL,      -- the repair the router asked for
     districts TEXT NOT NULL,        -- districts the repair was trained on
+    district_scores TEXT NOT NULL,  -- each district's own score as JSON, if scored
     params_updated INTEGER NOT NULL,
     seconds REAL NOT NULL,
     model_before TEXT NOT NULL,
@@ -62,7 +64,7 @@ class AuditLog:
         model_after: str,
     ) -> None:
         self._db.execute(
-            "INSERT INTO decisions VALUES (NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO decisions VALUES (NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 self.run,
@@ -74,6 +76,7 @@ class AuditLog:
                 result.tier,
                 routed_tier,
                 ", ".join(result.districts),
+                json.dumps({d: round(s, 3) for d, s in (signal.district_severity or {}).items()}),
                 result.n_params_updated,
                 result.wall_seconds,
                 model_before,
