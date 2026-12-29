@@ -20,9 +20,8 @@ through a cricket match highlight reel. You press Play, and each month you see:
   exactly as it was trained. It is the "control group", like the student who
   doesn't revise, so we can tell whether revising actually helped.
 
-In the real-records replay both now use **Moirai**, the ready-trained forecaster
-from the project plan ([explained here](explained-forecaster.md)). The practice
-run still uses the older, simpler forecaster.
+In the real-records replay both use **Moirai**, the ready-trained forecaster
+from the project plan ([explained here](explained-forecaster.md)).
 
 Until Metavyn makes its first repair the two are identical, so the orange line
 sits hidden under the blue one.
@@ -45,11 +44,9 @@ visits for a while it goes to sleep, and the first visitor after that waits abou
 a minute while it wakes up. **Open the link a few minutes before any
 presentation.**
 
-## Two replays: real records and a practice run
+## What the website replays
 
-At the top of the page you can switch between two replays.
-
-**Real Tamil Nadu records** (shown first). These are real government numbers
+**Real Tamil Nadu records.** These are real government numbers
 (HMIS, from data.gov.in): for each of the 32 districts, every month from April
 2013 to March 2017, how many people used 8 pregnancy-care services, such as
 "pregnant women registered" and "given 100 iron tablets". The replay starts in
@@ -64,28 +61,23 @@ nothing unusual and changes nothing. The page says so in a blue note, and in a
 red note on the flood month. Two services with missing months
 (new hypertension cases and eclampsia) are left out rather than guessed.
 
-**Practice run.** Made-up numbers with a pretend flood placed in December 2015.
-This one shows what Metavyn *does* when something big happens: it raises the
-"how unusual" score and chooses targeted repairs. A yellow banner says the
-numbers are not real.
+**The practice run has been taken off the site** (29 Dec 2026). It used
+made-up numbers with a pretend flood. Think of it as the dress rehearsal: it
+helped us build the stage, but the audience should only see the real show.
+The team has chosen a **disease outbreak** as the main story, so its real
+records will become the main replay once the dataset is picked. Until then the
+site shows just the Tamil Nadu replay, and the switch at the top is hidden
+because there is only one thing to choose. It comes back by itself as soon as a
+second replay file is added.
 
-When fever, diarrhoea or outpatient numbers arrive (services more likely to
-jump in a flood), they go into the real replay the same way.
-
-## What the practice run shows (be honest about this)
-
-On the practice data, Metavyn's repairs **don't make the forecasts more
-accurate** than never repairing. The two are within a hair of each other. The
-README explains why: the forecaster already "remembers last month", so it adapts
-on its own. Metavyn's real advantage so far is **cost**: it changes far fewer of
-the model's settings than retraining on a fixed schedule, for the same accuracy.
-That's the claim to make in reviews.
+The made-up data hasn't been deleted from the project. The tests and the
+experiments in the README still use it behind the scenes, the way a school
+still uses practice papers even though they never go on the report card.
 
 ## How to update it
 
 ```bash
 pip install -e ".[moirai]"
-python experiments/build_recap.py practice
 python experiments/build_recap.py hmis --model moirai --csv tn_hmis_district_monthly_2008-04_2017-03.csv
 streamlit run app/streamlit_app.py    # look at it on your own computer
 git add app/recaps && git commit -m "Refresh recap" && git push

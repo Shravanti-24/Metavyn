@@ -17,7 +17,6 @@ import streamlit as st
 RECAPS = Path(__file__).with_name("recaps")
 SOURCES = {
     "Real Tamil Nadu records": "hmis.json",
-    "Practice run (made-up flood)": "practice.json",
 }
 INDICATOR_NAMES = {
     "anc_registered": "Pregnant women registered",
@@ -58,7 +57,11 @@ def pretty(name: str) -> str:
 
 available = {k: v for k, v in SOURCES.items() if (RECAPS / v).exists()}
 st.title("Metavyn: past recap")
-source = st.radio("Data", list(available), horizontal=True, label_visibility="collapsed")
+# The switch only appears when there is more than one replay to choose from.
+if len(available) > 1:
+    source = st.radio("Data", list(available), horizontal=True, label_visibility="collapsed")
+else:
+    source = next(iter(available))
 if st.session_state.get("source") != source:
     st.session_state.source = source
     st.session_state.pop("t", None)
