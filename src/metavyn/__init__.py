@@ -15,7 +15,7 @@ that step 3 can be compared against the policies it has to beat.
 from .audit import AuditLog
 from .backtest import RunResult, run_adaptive, run_baseline
 from .baselines import CrostonSBA, SeasonalNaive, WeightedMovingAverage
-from .drift import DriftSignal, SeverityDetector
+from .drift import DistrictDetector, DriftSignal, SeverityDetector
 from .inject import inject_shock
 from .metrics import ErrorReport, evaluate, seasonal_naive_scale
 from .panel import Panel, SeriesKey
@@ -38,6 +38,7 @@ __all__ = [
     "AuditLog",
     "BinaryTrigger",
     "CrostonSBA",
+    "DistrictDetector",
     "DriftSignal",
     "ErrorReport",
     "GlobalRidge",

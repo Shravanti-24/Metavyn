@@ -298,10 +298,16 @@ class MoiraiForecaster(AdaptiveForecaster):
                 chosen.append(p)
         return chosen
 
-    def _scope(self, panel: Panel, series_z: np.ndarray | None) -> np.ndarray:
+    def _scope(
+        self, panel: Panel, affected: np.ndarray | None, series_z: np.ndarray | None
+    ) -> np.ndarray:
         """Which series this repair is for: whole districts, never single series."""
-        if self.scope == "all" or series_z is None:
+        if self.scope == "all":
             return np.ones(panel.N, dtype=bool)
+        if series_z is None:
+            # Districts were chosen by their own scores, or no choice was made.
+            chosen = affected is not None and affected.any()
+            return affected.copy() if chosen else np.ones(panel.N, dtype=bool)
         district = np.array([k.district for k in panel.series])
         names = np.array(panel.districts())
         moved = np.array([series_z[district == d].mean() for d in names])
@@ -322,7 +328,7 @@ class MoiraiForecaster(AdaptiveForecaster):
         """Repair at depth ``tier``, using data up to and including month ``t``.
 
         ``series_z`` says how far each series has moved lately; whole districts
-        are picked from it, so the per-series ``affected`` mask is not used.
+        are picked from it. Without it, ``affected`` says which to repair.
         """
         if tier not in TIERS:
             raise ValueError(f"unknown tier {tier!r}, expected one of {TIERS}")
@@ -341,7 +347,7 @@ class MoiraiForecaster(AdaptiveForecaster):
             torch.zeros_like(p) if tier.startswith("lora") else p0.detach()
             for p, p0 in zip(params, self._pretrained_twins(module, tier))
         ]
-        scope = self._scope(panel, series_z)
+        scope = self._scope(panel, affected, series_z)
         mask = scope if self.repaired_mask is None else (self.repaired_mask | scope)
 
         rng = np.random.default_rng((self.seed, t))

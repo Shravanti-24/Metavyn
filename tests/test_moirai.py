@@ -155,3 +155,18 @@ def test_runs_repeat_exactly_and_frozen_is_untouched(tiny, panel):
 
 def test_default_ladder_uses_metavyns_three_tiers():
     assert [tier for _, tier in MOIRAI_THRESHOLDS] == ["lora_replay", "lora", "head"]
+
+
+def test_district_scores_choose_what_gets_repaired(tiny, panel, tmp_path):
+    import json
+
+    from metavyn import DistrictDetector, inject_shock
+
+    shocked = inject_shock(panel, ("D02",), 52, profile=(0.02,))
+    log = AuditLog(tmp_path / "d.sqlite", "d")
+    policy = SeverityRouter(thresholds=MOIRAI_THRESHOLDS)
+    run = run_adaptive(shocked, make(tiny), policy, 50, detector=DistrictDetector(), audit=log)
+    i = run.times.index(52)
+    assert run.tiers[i] == "lora_replay" and "D02" in run.repaired_districts[i]
+    scores = json.loads(log.rows()[i]["district_scores"])
+    assert set(run.repaired_districts[i]) == {d for d, s in scores.items() if s >= 0.88}

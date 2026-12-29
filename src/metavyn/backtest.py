@@ -14,7 +14,7 @@ import numpy as np
 
 from .audit import AuditLog
 from .base import DEFAULT_QUANTILES, AdaptiveForecaster, Forecaster
-from .drift import DriftSignal, SeverityDetector
+from .drift import DistrictDetector, DriftSignal, SeverityDetector
 from .features import MIN_HISTORY
 from .metrics import ErrorReport, evaluate, seasonal_naive_scale
 from .panel import Panel
@@ -112,7 +112,7 @@ def run_baseline(
 def calibrate_detector(
     panel: Panel,
     forecaster: AdaptiveForecaster,
-    detector: SeverityDetector,
+    detector: SeverityDetector | DistrictDetector,
     train_end: int,
     calibration_months: int = DEFAULT_CALIBRATION_MONTHS,
 ) -> list[int]:
@@ -163,7 +163,7 @@ def run_adaptive(
     policy: Policy,
     train_end: int,
     *,
-    detector: SeverityDetector | None = None,
+    detector: SeverityDetector | DistrictDetector | None = None,
     quantiles: tuple[float, ...] = DEFAULT_QUANTILES,
     label: str | None = None,
     calibration_months: int = DEFAULT_CALIBRATION_MONTHS,
@@ -208,7 +208,12 @@ def run_adaptive(
         tier = policy.route(signal)
         version_before = forecaster.version
         result = forecaster.adapt(
-            panel, t, tier, affected=signal.drifting_series(), series_z=signal.series_z
+            panel,
+            t,
+            tier,
+            affected=signal.drifting_series(),
+            # With a score per district the districts are already chosen.
+            series_z=None if signal.flagged is not None else signal.series_z,
         )
         detector.note_adaptation(tier)
         if audit is not None:
