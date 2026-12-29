@@ -170,3 +170,31 @@ def test_district_scores_choose_what_gets_repaired(tiny, panel, tmp_path):
     assert run.tiers[i] == "lora_replay" and "D02" in run.repaired_districts[i]
     scores = json.loads(log.rows()[i]["district_scores"])
     assert set(run.repaired_districts[i]) == {d for d, s in scores.items() if s >= 0.88}
+
+
+def test_a_repair_is_switched_off_after_enough_calm_months(tiny, panel):
+    f = make(tiny, calm_months=2)
+    f.fit(panel, 50)
+    own = np.array([k.district for k in panel.series])
+    original = f.predict(panel, 51)
+    f.adapt(panel, 50, "lora", affected=np.isin(own, ["D01", "D04"]))
+    calm = own != "D04"
+    assert f.stand_down(panel, calm) == ()
+    assert f.stand_down(panel, calm) == ("D01",)
+    now = f.predict(panel, 51)
+    assert np.array_equal(now[own == "D01"], original[own == "D01"])
+    assert not np.array_equal(now[own == "D04"], original[own == "D04"])
+    everywhere = np.ones(panel.N, dtype=bool)
+    f.stand_down(panel, everywhere)
+    assert f.stand_down(panel, everywhere) == ("D04",)
+    assert f.repaired is None and f.version == "pretrained"
+    assert np.array_equal(f.predict(panel, 51), original)
+
+
+def test_repairs_stay_on_by_default(tiny, panel):
+    f = make(tiny)
+    f.fit(panel, 50)
+    f.adapt(panel, 50, "lora")
+    for _ in range(5):
+        assert f.stand_down(panel, np.ones(panel.N, dtype=bool)) == ()
+    assert f.repaired_mask.all()

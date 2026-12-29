@@ -128,6 +128,14 @@ class AdaptiveForecaster(Forecaster):
     def clone(self) -> AdaptiveForecaster:
         """An unfitted, unrepaired copy with the same configuration."""
 
+    def stand_down(self, panel: Panel, calm: np.ndarray) -> tuple[str, ...]:
+        """Told each month which series sit in calm districts.
+
+        A model may switch its repair off there. Returns the districts where it
+        did; by default none.
+        """
+        return ()
+
     @abc.abstractmethod
     def _predict_log(self, panel: Panel, t: int) -> np.ndarray:
         """``(N,)`` point forecast for ``t`` in ``log1p`` space."""

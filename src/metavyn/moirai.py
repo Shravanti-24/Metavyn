@@ -63,6 +63,9 @@ class MoiraiForecaster(AdaptiveForecaster):
         anchor: pull back toward the pretrained weights during a repair.
         n_samples: draws used to read quantiles off the predicted distribution.
         z_threshold: how far a district must have moved to count as flagged.
+        calm_months: switch a district's repair off after this many months in a
+            row without an alarm there. ``None`` keeps repairs for good. Needs a
+            detector that scores each district.
         scope: ``"district"`` repairs only flagged districts, ``"all"`` repairs
             every district with the same weights.
     """
@@ -83,6 +86,7 @@ class MoiraiForecaster(AdaptiveForecaster):
         anchor: float = 1e-2,
         n_samples: int = 400,
         z_threshold: float = 1.5,
+        calm_months: int | None = None,
         scope: str = "district",
         seed: int = 0,
     ):
@@ -96,7 +100,7 @@ class MoiraiForecaster(AdaptiveForecaster):
             checkpoint=checkpoint, module=module, context=context, patch_size=patch_size,
             rank=rank, adapt_window=adapt_window, steps=steps, batch_size=batch_size,
             lr=lr, anchor=anchor, n_samples=n_samples,
-            z_threshold=z_threshold, scope=scope, seed=seed,
+            z_threshold=z_threshold, calm_months=calm_months, scope=scope, seed=seed,
         )
         self.pretrained = module
         self.context = context
@@ -111,6 +115,7 @@ class MoiraiForecaster(AdaptiveForecaster):
         self.anchor = anchor
         self.n_samples = n_samples
         self.z_threshold = z_threshold
+        self.calm_months = calm_months
         self.scope = scope
         self.seed = seed
         self.builder = FeatureBuilder(FeatureSpec(exog_names=()))
@@ -127,6 +132,7 @@ class MoiraiForecaster(AdaptiveForecaster):
         self.repaired: MoiraiModule | None = None
         self.repaired_mask: np.ndarray | None = None
         self.unusual_months: set[int] = set()
+        self._calm_run: np.ndarray | None = None
         self.version = "pretrained"
         self._n_repairs = 0
         self._cache: dict[tuple[int, str], np.ndarray] = {}
@@ -389,6 +395,25 @@ class MoiraiForecaster(AdaptiveForecaster):
             + (f" plus {older.size} older normal months" if tier == "lora_replay" else ""),
             tuple(dict.fromkeys(panel.series[j].district for j in columns)),
         )
+
+    def stand_down(self, panel: Panel, calm: np.ndarray) -> tuple[str, ...]:
+        """Return calm districts to the original model, as ``calm_months`` says."""
+        if self.calm_months is None or self.repaired_mask is None:
+            return ()
+        if self._calm_run is None:
+            self._calm_run = np.zeros(panel.N, dtype=int)
+        self._calm_run = np.where(calm, self._calm_run + 1, 0)
+        off = self.repaired_mask & (self._calm_run >= self.calm_months)
+        if not off.any():
+            return ()
+        self.repaired_mask = self.repaired_mask & ~off
+        if self.repaired_mask.any():
+            self.version = self._fingerprint(self.repaired)
+        else:
+            # The next disaster starts from the original, not from this one.
+            self.repaired = self.repaired_mask = self._calm_run = None
+            self.version = "pretrained"
+        return tuple(dict.fromkeys(panel.series[j].district for j in np.flatnonzero(off)))
 
     def _pretrained_twins(self, module: MoiraiModule, tier: str) -> list[torch.Tensor]:
         original = dict(self.pretrained.named_parameters())
