@@ -38,3 +38,17 @@ def test_hmis_loader_pivots_and_drops_incomplete(tmp_path):
     assert panel.districts() == ["A", "B"]
     assert panel.values[:, 0].tolist() == [10, 10, 10]
     assert panel.month.tolist() == [10, 11, 0]
+
+
+def test_every_replay_on_the_site_lines_up():
+    from pathlib import Path
+
+    for path in (Path(__file__).parents[1] / "app" / "recaps").glob("*.json"):
+        r = json.loads(path.read_text())
+        assert r["source"], path.name
+        assert [x["t"] for x in r["log"]] == list(range(r["eval_start"], len(r["months"])))
+        for d in r["districts"]:
+            for i in r["indicators"]:
+                assert len(r["series"][f"{d}|{i}"]["actual"]) == len(r["months"])
+        for e in r["events"]:
+            assert set(e["districts"]) <= set(r["districts"])

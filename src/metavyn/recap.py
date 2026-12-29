@@ -62,6 +62,7 @@ class RecapSpec:
     month_labels: list[str] | None = None
     events: list[RecapEvent] = field(default_factory=list)
     is_real_data: bool = False
+    source: str = ""
 
 
 def _month_label(first: date, offset: int) -> str:
@@ -157,6 +158,7 @@ def build_recap(
         "title": spec.title,
         "data_note": spec.data_note,
         "is_real_data": spec.is_real_data,
+        "source": spec.source,
         "months": spec.month_labels
         or [_month_label(spec.first_month, t) for t in range(panel.T)],
         "eval_start": end,

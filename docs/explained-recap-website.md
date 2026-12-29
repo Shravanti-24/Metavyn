@@ -46,7 +46,11 @@ presentation.**
 
 ## What the website replays
 
-**Real Tamil Nadu records.** These are real government numbers
+**Kerala dengue (the main one).** Real confirmed dengue and rat fever cases in
+Kerala's 14 districts, replayed from January 2023 to December 2025. See
+[the Kerala guide](explained-kerala-dengue.md).
+
+**Tamil Nadu pregnancy care (the second one).** These are real government numbers
 (HMIS, from data.gov.in): for each of the 32 districts, every month from April
 2013 to March 2017, how many people used 8 pregnancy-care services, such as
 "pregnant women registered" and "given 100 iron tablets". The replay starts in
@@ -64,11 +68,7 @@ red note on the flood month. Two services with missing months
 **The practice run has been taken off the site** (29 Dec 2026). It used
 made-up numbers with a pretend flood. Think of it as the dress rehearsal: it
 helped us build the stage, but the audience should only see the real show.
-The team has chosen a **disease outbreak** as the main story, so its real
-records will become the main replay once the dataset is picked. Until then the
-site shows just the Tamil Nadu replay, and the switch at the top is hidden
-because there is only one thing to choose. It comes back by itself as soon as a
-second replay file is added.
+The switch at the top now chooses between the two real replays.
 
 The made-up data hasn't been deleted from the project. The tests and the
 experiments in the README still use it behind the scenes, the way a school
@@ -78,6 +78,7 @@ still uses practice papers even though they never go on the report card.
 
 ```bash
 pip install -e ".[moirai]"
+python experiments/build_recap.py kerala --csv kerala_dengue_leptospirosis_district_monthly_2016-01_2025-12.csv
 python experiments/build_recap.py hmis --model moirai --csv tn_hmis_district_monthly_2008-04_2017-03.csv
 streamlit run app/streamlit_app.py    # look at it on your own computer
 git add app/recaps && git commit -m "Refresh recap" && git push

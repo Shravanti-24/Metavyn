@@ -1,10 +1,14 @@
 """Write the files the web app plays back, one per data source.
 
+    python experiments/build_recap.py kerala --csv path/to/kerala_dengue_leptospirosis_district_monthly.csv
     python experiments/build_recap.py hmis --csv path/to/tn_hmis_district_monthly.csv
     python experiments/build_recap.py hmis --model moirai --csv ...   # needs the moirai extra
 
 ``hmis``: the real Tamil Nadu HMIS district-month table, April 2013 onward
 (the clean stretch). Only services with no missing month are used.
+
+``kerala``: confirmed dengue and leptospirosis cases, 14 districts, January 2016
+onward. This is the site's main replay. It uses Moirai unless told otherwise.
 """
 
 from __future__ import annotations
@@ -24,6 +28,20 @@ OUT = ROOT / "app" / "recaps"
 FLOODED = ("Chennai", "Kancheepuram", "Thiruvallur", "Cuddalore")
 
 
+def _replay(panel, spec: RecapSpec, model: str) -> dict:
+    if model == "moirai":
+        from metavyn.moirai import MoiraiForecaster
+
+        pretrained = MoiraiForecaster()
+        return build_recap(
+            panel, spec, make_model=pretrained.clone, policy=moirai_policy_suite()["metavyn"],
+            make_detector=DistrictDetector,
+        )
+    return build_recap(
+        panel, spec, make_model=lambda: GlobalRidge(spec=FeatureSpec(exog_names=()))
+    )
+
+
 def hmis(csv: str, start: str, train_until: str, model: str) -> Path:
     panel, months = load_hmis_csv(csv, start=start)
     flood = months.index("2015-12")
@@ -40,27 +58,56 @@ def hmis(csv: str, start: str, train_until: str, model: str) -> Path:
         train_end=months.index(train_until),
         events=[
             RecapEvent(
-                "Chennai floods",
+                "The Chennai floods hit",
                 flood,
                 present,
                 note="Pregnancy-care numbers barely moved, even in flooded districts.",
             )
         ],
         is_real_data=True,
+        source="HMIS, Ministry of Health and Family Welfare, via data.gov.in",
     )
-    if model == "moirai":
-        from metavyn.moirai import MoiraiForecaster
+    return write_recap(_replay(panel, spec, model), OUT / "hmis.json")
 
-        pretrained = MoiraiForecaster()
-        recap = build_recap(
-            panel, spec, make_model=pretrained.clone, policy=moirai_policy_suite()["metavyn"],
-            make_detector=DistrictDetector,
+
+def kerala(csv: str, train_until: str, model: str) -> Path:
+    panel, months = load_hmis_csv(csv)
+    dengue = {
+        k.district: panel.values[:, j]
+        for j, k in enumerate(panel.series)
+        if k.indicator == "dengue_confirmed_cases"
+    }
+    since = months.index("2018-01")
+
+    def surge(month: str, name: str) -> RecapEvent:
+        """Mark the districts at their highest dengue month since January 2018."""
+        t = months.index(month)
+        hit = [d for d in dengue if dengue[d][t] > dengue[d][since:t].max()]
+        hit.sort(key=lambda d: -dengue[d][t])
+        total = int(sum(v[t] for v in dengue.values()))
+        return RecapEvent(
+            name, t, tuple(hit),
+            note=f"Kerala confirmed {total:,} dengue cases this month. The districts "
+            "named had their highest month since January 2018.",
         )
-    else:
-        recap = build_recap(
-            panel, spec, make_model=lambda: GlobalRidge(spec=FeatureSpec(exog_names=()))
-        )
-    return write_recap(recap, OUT / "hmis.json")
+
+    spec = RecapSpec(
+        title="Dengue in Kerala: real district records, 2016 to 2025",
+        data_note=(
+            "Real confirmed cases of dengue and leptospirosis (rat fever) in Kerala's "
+            "14 districts, one count per month. Only confirmed patients are "
+            "counted, so the true number of sick people was higher."
+        ),
+        month_labels=months,
+        train_end=months.index(train_until),
+        events=[
+            surge("2023-06", "The 2023 dengue wave took off"),
+            surge("2024-07", "The 2024 dengue wave peaked"),
+        ],
+        is_real_data=True,
+        source="Kerala Health Department disease prevalence dashboard",
+    )
+    return write_recap(_replay(panel, spec, model), OUT / "kerala.json")
 
 
 def main() -> None:
@@ -75,8 +122,15 @@ def main() -> None:
         help="first replayed month; the earliest the detector allows is about 31 months in",
     )
     h.add_argument("--model", choices=("ridge", "moirai"), default="ridge")
+    k = sub.add_parser("kerala")
+    k.add_argument("--csv", required=True)
+    k.add_argument("--train-until", default="2023-01", help="first replayed month")
+    k.add_argument("--model", choices=("ridge", "moirai"), default="moirai")
     args = parser.parse_args()
-    path = hmis(args.csv, args.start, args.train_until, args.model)
+    if args.source == "kerala":
+        path = kerala(args.csv, args.train_until, args.model)
+    else:
+        path = hmis(args.csv, args.start, args.train_until, args.model)
     print(f"wrote {path} ({path.stat().st_size / 1024:.0f} KB)")
 
 

@@ -16,9 +16,12 @@ import streamlit as st
 
 RECAPS = Path(__file__).with_name("recaps")
 SOURCES = {
-    "Real Tamil Nadu records": "hmis.json",
+    "Kerala dengue outbreak": "kerala.json",
+    "Tamil Nadu pregnancy care": "hmis.json",
 }
 INDICATOR_NAMES = {
+    "dengue_confirmed_cases": "Dengue patients (confirmed)",
+    "leptospirosis_confirmed_cases": "Rat fever patients (leptospirosis, confirmed)",
     "anc_registered": "Pregnant women registered",
     "anc_first_trimester": "Registered in first 3 months of pregnancy",
     "anc_3_checkups": "Got 3 pregnancy check-ups",
@@ -41,7 +44,7 @@ TIER_SHORT = {
     "full": "Full refit",
 }
 
-st.set_page_config(page_title="Metavyn: past recap", page_icon="🌊", layout="wide")
+st.set_page_config(page_title="Metavyn: past recap", page_icon="📈", layout="wide")
 
 
 @st.cache_data
@@ -114,8 +117,8 @@ with c2:
         st.session_state.t = first
         st.session_state.playing = False
 with c3:
-    flooded = [d for e in r["events"] for d in e["districts"]]
-    d_default = r["districts"].index(flooded[0]) if flooded else 0
+    struck = [d for e in r["events"] for d in e["districts"]]
+    d_default = r["districts"].index(struck[0]) if struck else 0
     district = st.selectbox("District", r["districts"], index=d_default, format_func=pretty)
 with c4:
     i_default = r["indicators"].index("anc_registered") if "anc_registered" in r["indicators"] else 0
@@ -135,7 +138,7 @@ events_now = [e for e in r["events"] if e["start"] == t]
 for e in events_now:
     hit = ", ".join(pretty(d) for d in e["districts"]) or "all districts"
     note = f" {e['note']}" if e.get("note") else ""
-    st.error(f"🌊 **{e['name']} hit this month** ({hit}).{note}")
+    st.error(f"🚨 **{e['name']} this month** ({hit}).{note}")
 
 m1, m2, m3, m4 = st.columns(4)
 m1.metric("Month", months[t])
@@ -239,9 +242,9 @@ if abs(diff) < 0.05:
 else:
     b3.metric("Difference", f"{diff:+.1f}%", delta="better" if diff < 0 else "worse", delta_color="normal" if diff < 0 else "inverse")
 st.caption(
-    "\"Miss\" is how far off the forecast was, compared with simply copying last "
-    "year's number for the same month. Below 1 means better than that simple guess. "
-    "Lower is better."
+    "\"Miss\" is how far off the forecast was. 1 is the usual error, in the years before "
+    "this replay, from simply copying the same month of the year before. An outbreak "
+    "makes every forecast harder, so it can go above 1. Lower is better."
 )
 
 # ---------- audit log ----------
@@ -263,7 +266,7 @@ st.dataframe(diary, hide_index=True, width="stretch", height=280)
 
 st.caption(
     "Metavyn capstone · CMR University · code: github.com/Shravanti-24/metavyn"
-    + (" · data: HMIS, Ministry of Health and Family Welfare, via data.gov.in" if r["is_real_data"] else "")
+    + (f" · data: {r['source']}" if r.get("source") else "")
 )
 
 # ---------- playback ----------
