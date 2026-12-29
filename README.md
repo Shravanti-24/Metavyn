@@ -17,8 +17,9 @@ how the project should be scoped.
 
 **On real Tamil Nadu records with the pretrained Moirai model**, forecasts are
 clearly better than the simple methods with no training at all, and the severity
-score picks the repair depth as designed. The repairs themselves help only a
-little. See [Moirai on real records](#moirai-on-real-records) and the
+loop scores, repairs and logs end to end. The repairs have **not** been shown to
+improve forecasts on fresh data, and the score needs more than 12 calm months to
+calibrate. See [Moirai on real records](#moirai-on-real-records) and the
 plain-language guide, [docs/explained-forecaster.md](docs/explained-forecaster.md).
 
 ## Install and run
@@ -151,10 +152,20 @@ What this supports, and what it does not:
 - As with ridge, much of the recovery is free: Moirai reads the recent months
   and adjusts by itself.
 
+**Follow-up on unused records (Jammu & Kashmir HMIS), pass marks set in advance:
+failed.** Repairs changed struck-district error by −0.3% (90% interval −2.4% to
++1.9%) over 16 varied planted shocks. A stronger version (rehearsed shocks, plus
+weighing repaired against original by recent accuracy) looked better on Tamil
+Nadu (−3.4%) but not here (−0.6%, −3.2% to +2.0%), so it is not included. The
+severity score flagged the real September 2014 flood (0.92, no alarm in the three
+months before), but with only 12 calibration months it read about 1.0 with no
+shock planted: the input channel had six calibration points, so its spread was
+tiny. Those false alarms mean repairs ran almost every month in the planted runs.
+Details: [docs/explained-repair-test.md](docs/explained-repair-test.md).
+
 Caveats: the severity blend was fixed after a first run on this same test
-period exposed the flaw above. The cut points were not touched and the synthetic
-tests improved too, but a clean confirmation needs data not yet used. Repair
-strength was tuned only on earlier months and other districts. One model size,
+period exposed the flaw above, and is fragile with a short calibration window.
+Repair strength was tuned only on earlier months and other districts. One model size,
 one random seed. The planted shocks are not evidence about any real disaster.
 
 ## What the MVP found (ridge, synthetic data)
