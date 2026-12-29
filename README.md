@@ -165,6 +165,15 @@ run used the previous severity score, which gave constant false alarms there, so
 repairs ran almost every month. Details:
 [docs/explained-repair-test.md](docs/explained-repair-test.md).
 
+**Switching repairs off, pass marks set in advance: failed.** `calm_months=1`
+returns a district to the original model after one month without an alarm there.
+The rule was chosen on Tamil Nadu 2013-2017 and checked once on 24 made-up panels
+with new seeds (`experiments/check_off_switch.py`). Struck-district error after
+the shock was 0.5% higher than never repairing (90% interval +0.1% to +1.0%; the
+mark was 5% lower), and repairs kept for good made no difference (-0.1%, -0.8% to
++0.6%). It is therefore off by default. Details:
+[docs/explained-off-switch.md](docs/explained-off-switch.md).
+
 Caveats: both severity scores were adjusted using this same test period. Repair
 strength was tuned only on earlier months and other districts. One model size,
 one random seed. The planted shocks are not evidence about any real disaster.
