@@ -66,9 +66,12 @@ pip install -r requirements.txt && streamlit run app/streamlit_app.py
 
 # Rebuilding the files needs the moirai extra, in a separate environment:
 python experiments/build_recap.py kerala --csv kerala_2016_2025.csv
-python experiments/read_daily_reports.py --pdfs daily_reports/ --out kerala_2026.csv
+python experiments/read_daily_reports.py --pdfs daily_reports/ --typed scanned_days.csv --out kerala_2026.csv
 python experiments/build_recap.py outlook --csv kerala_2016_2025.csv --newer kerala_2026.csv
 ```
+
+Where the 2026 numbers come from and how they were checked:
+[docs/explained-2026-kerala-numbers.md](docs/explained-2026-kerala-numbers.md).
 
 Dengue, per district, 2023-2025, absolute error as a share of actual patients:
 
