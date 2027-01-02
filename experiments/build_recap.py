@@ -12,22 +12,26 @@ longer on the website, so it is written to ``experiments/output/`` instead of
 ``kerala``: confirmed dengue and leptospirosis cases, 14 districts, January 2016
 onward. This is the site's main replay. It uses Moirai unless told otherwise.
 
-    python experiments/build_recap.py outlook --csv ...2016-01_2025-12.csv --newer ...2026.csv
+    python experiments/build_recap.py outlook --monthly 2016_2025.csv 2026.csv --daily 2020_2025.csv 2026.csv
 
 ``outlook``: the next-30-days predictions, for any date the website offers. Needs
-Moirai. Months between the two tables that nobody has are left blank.
+Moirai. Daily counts come from ``read_daily_reports.py --daily-out``.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+from datetime import date
 from pathlib import Path
 
+import numpy as np
+
+from metavyn.daily import load_daily_record
 from metavyn.drift import DistrictDetector
 from metavyn.features import FeatureSpec
-from metavyn.hmis import append_months, load_hmis_csv
-from metavyn.outlook import build_outlook
+from metavyn.hmis import load_hmis_csv
+from metavyn.outlook import by_days_ahead, illness_outlook, track_record, write_outlook
 from metavyn.recap import RecapEvent, RecapSpec, build_recap, write_recap
 from metavyn.ridge import GlobalRidge
 from metavyn.router import moirai_policy_suite
@@ -120,26 +124,35 @@ def kerala(csv: str, train_until: str, model: str) -> Path:
     return write_recap(_replay(panel, spec, model), OUT / "kerala.json")
 
 
-def outlook(csv: str, newer: str | None) -> Path:
+CHECK = (date(2023, 1, 1), date(2025, 12, 31))  # years the method was compared on
+EXAM = (date(2026, 1, 1), date(2026, 12, 31))  # kept out until the method was fixed
+
+
+def outlook(monthly: list[str], daily: list[str], out: Path, samples: int) -> Path:
     from metavyn.moirai import MoiraiForecaster
 
-    panel, months = load_hmis_csv(csv)
-    test_until = panel.T
-    if newer:
-        panel, months = append_months(panel, months, *load_hmis_csv(newer))
-    model = MoiraiForecaster()
-    model.fit(panel, test_until)
-    data = build_outlook(
-        panel, months, model,
-        first_origin=months.index("2020-01"),
-        show_from=months.index("2023-01"),
-        test_until=test_until,
-        source="Kerala Health Department disease dashboard (2016-2025) and "
-        "Kerala Directorate of Health Services daily reports (2026)",
+    model = MoiraiForecaster(context=128, n_samples=samples)
+    results, tests = {}, {}
+    for name in ("dengue_confirmed_cases", "leptospirosis_confirmed_cases"):
+        record = load_daily_record(monthly, daily, name)
+        first_report = int(np.flatnonzero(np.isfinite(record.seen[:, 0]))[0])
+        r = illness_outlook(
+            record, model, learn_from=first_report + 45, show_from=record.index(CHECK[0]),
+        )
+        results[name] = (record, r)
+        tests[name] = {
+            "check": track_record(r, record, record.index(CHECK[0]), record.index(CHECK[1]) + 1),
+            "exam": track_record(r, record, record.index(EXAM[0]), record.index(EXAM[1]) + 1),
+            "by_days_ahead": by_days_ahead(r, record, record.index(CHECK[0])),
+        }
+        print(name, json.dumps(tests[name], indent=1))
+    data = write_outlook(
+        results, whole="Kerala", tests=tests, exam_from=EXAM[0],
+        source="Kerala Directorate of Health Services daily reports (2020-2026) and "
+        "Kerala Health Department disease dashboard (monthly, 2016-2025)",
     )
-    path = ROOT / "app" / "outlook.json"
-    path.write_text(json.dumps(data, separators=(",", ":"), allow_nan=False))
-    return path
+    out.write_text(json.dumps(data, separators=(",", ":"), allow_nan=False))
+    return out
 
 
 def main() -> None:
@@ -159,11 +172,13 @@ def main() -> None:
     k.add_argument("--train-until", default="2023-01", help="first replayed month")
     k.add_argument("--model", choices=("ridge", "moirai"), default="moirai")
     o = sub.add_parser("outlook")
-    o.add_argument("--csv", required=True)
-    o.add_argument("--newer", help="later months, same columns")
+    o.add_argument("--monthly", nargs="+", required=True, help="month, district, indicator, value")
+    o.add_argument("--daily", nargs="+", required=True, help="date, district, indicator, value")
+    o.add_argument("--out", type=Path, default=ROOT / "app" / "outlook.json")
+    o.add_argument("--samples", type=int, default=400)
     args = parser.parse_args()
     if args.source == "outlook":
-        path = outlook(args.csv, args.newer)
+        path = outlook(args.monthly, args.daily, args.out, args.samples)
     elif args.source == "kerala":
         path = kerala(args.csv, args.train_until, args.model)
     else:
