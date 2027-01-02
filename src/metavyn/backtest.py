@@ -40,6 +40,8 @@ class RunResult:
     params_updated: list[int] = field(default_factory=list)
     adapt_seconds: float = 0.0
     repaired_districts: list[tuple[str, ...]] = field(default_factory=list)
+    stood_down: list[tuple[str, ...]] = field(default_factory=list)
+    """Districts where a repair was switched off, per month, if scored separately."""
 
     @property
     def total_params_updated(self) -> int:
@@ -188,7 +190,7 @@ def run_adaptive(
     calibrate_detector(panel, forecaster, detector, train_end, calibration_months)
 
     times = list(range(train_end, panel.T))
-    preds, qpreds, signals, tiers, costs, repaired = [], [], [], [], [], []
+    preds, qpreds, signals, tiers, costs, repaired, stood_down = [], [], [], [], [], [], []
     adapt_seconds = 0.0
 
     for t in times:
@@ -216,6 +218,11 @@ def run_adaptive(
             series_z=None if signal.flagged is not None else signal.series_z,
         )
         detector.note_adaptation(tier)
+        if signal.flagged is not None:
+            off = forecaster.stand_down(panel, ~signal.flagged)
+            if off:
+                result.note = "; ".join(filter(None, [result.note, f"repair off in {', '.join(off)}"]))
+            stood_down.append(off)
         if audit is not None:
             audit.record(signal, tier, result, version_before, forecaster.version)
 
@@ -249,6 +256,7 @@ def run_adaptive(
         params_updated=costs,
         adapt_seconds=adapt_seconds,
         repaired_districts=repaired,
+        stood_down=stood_down,
     )
 
 

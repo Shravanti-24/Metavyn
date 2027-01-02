@@ -63,6 +63,8 @@ places: 29 repairs, and never a district that was fine. But the forecasts did no
 get better overall. After a temporary shock, repaired districts did 9% better for
 three months, then 42% worse once things settled, because the repair had taught
 the model to expect trouble. Leaving Moirai alone was slightly better overall.
+We later tried switching repairs off once a district calms down. That did not
+help either: [explained-off-switch.md](explained-off-switch.md).
 
 So the useful part today is the **alarm and the logbook**: which district, which
 month, how serious, and what was done.
