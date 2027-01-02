@@ -66,17 +66,18 @@ pip install -r requirements.txt && streamlit run app/streamlit_app.py
 
 # Rebuilding the files needs the moirai extra, in a separate environment:
 python experiments/build_recap.py kerala --csv kerala_2016_2025.csv
-python experiments/read_daily_reports.py --pdfs daily_reports/ --out kerala_2026.csv
-python experiments/build_recap.py outlook --csv kerala_2016_2025.csv --newer kerala_2026.csv
+python experiments/build_recap.py outlook --monthly kerala_2016_2025.csv kerala_2026.csv \
+    --daily kerala_daily_2022_2025.csv kerala_daily_2026.csv
 ```
 
-Dengue, per district, 2023-2025, absolute error as a share of actual patients:
+Dengue, next 30 days, absolute error as a share of actual patients. The method was
+chosen on 2022-2025 and fixed before it was scored on 2026:
 
-| | 1 month ahead | 3 months ahead |
-| --- | --- | --- |
-| Metavyn (Moirai; blended with the calendar from month 3) | 44% | 61% |
-| copy the last known month | 43% | 83% |
-| usual count for that month | 78% | 78% |
+| | district, 2023-2025 | district, 2026 | Kerala, 2023-2025 | Kerala, 2026 |
+| --- | --- | --- | --- | --- |
+| Metavyn | 36% | 23% | 23% | 16% |
+| expect the last 30 days again | 46% | 33% | 35% | 29% |
+| usual count for those dates | 77% | 57% | 73% | 44% |
 
 ## Scope
 

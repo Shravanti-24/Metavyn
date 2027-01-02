@@ -148,7 +148,7 @@ def outlook(monthly: list[str], daily: list[str], out: Path, samples: int) -> Pa
         print(name, json.dumps(tests[name], indent=1))
     data = write_outlook(
         results, whole="Kerala", tests=tests, exam_from=EXAM[0],
-        source="Kerala Directorate of Health Services daily reports (2020-2026) and "
+        source="Kerala Directorate of Health Services daily reports (2022-2026) and "
         "Kerala Health Department disease dashboard (monthly, 2016-2025)",
     )
     out.write_text(json.dumps(data, separators=(",", ":"), allow_nan=False))

@@ -9,7 +9,7 @@ from metavyn.daily import DailyRecord, load_daily_record
 from metavyn.next30 import (
     WINDOW, Features, chance_above, combine, likely_range, past_misses, run_members,
 )
-from metavyn.outlook import actual_total, illness_outlook, offered_dates, outlook_for, write_outlook
+from metavyn.outlook import actual_total, diary, illness_outlook, offered_dates, outlook_for, write_outlook
 
 FIRST = date(2016, 1, 1)
 LEARN = 1700
@@ -138,3 +138,26 @@ def test_daily_and_monthly_tables_are_joined(tmp_path):
     assert r.total(31, 60)[0] == pytest.approx(58)  # scaled to the official total
     assert np.isnan(r.seen[59, 0]) and r.full[59, 0] == pytest.approx(2)
     assert r.rate(46, 60)[0] == pytest.approx(r.ratio[60])  # missing days aren't counted as zero
+
+
+def test_track_record_has_one_finished_guess_a_month_for_every_place(outlook):
+    starts = sorted({row["start"] for row in outlook["track"]})
+    assert all(s.endswith("-01") for s in starts) and len(starts) >= 11
+    assert len(outlook["track"]) == 3 * len(starts)
+    for row in outlook["track"]:
+        g = outlook_for(outlook, date.fromisoformat(row["start"]), row["place"], "cases")
+        assert row["mid"] == g["mid"]
+        assert row["actual"] == pytest.approx(g["happened"], abs=2)  # stored days are rounded
+
+
+def test_alarm_needs_several_districts_or_the_whole_state():
+    def month(actuals, state):
+        rows = [{"place": f"D{i}", "actual": a} for i, a in enumerate(actuals)]
+        rows.append({"place": "All", "actual": state})
+        return [{"start": "2024-07-01", "indicator": "cases", "mid": 50, "low": 30, "high": 80, **r} for r in rows]
+
+    quiet = diary(month([50] * 11 + [90] * 3, 60), "All")[0]
+    assert quiet["tier"] == "none" and quiet["districts_moved"] == ["D11", "D12", "D13"]
+    rings = diary(month([50] * 10 + [90] * 4, 60), "All")[0]
+    assert rings["tier"] == "watch" and "4 of 14 districts had more" in rings["why"]
+    assert diary(month([50] * 14, 20), "All")[0]["tier"] == "watch"
