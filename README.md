@@ -46,16 +46,16 @@ The first run downloads the free weights from Hugging Face (about 55 MB).
 
 ## The website
 
-`app/streamlit_app.py` has three parts:
+`app/streamlit_app.py` has four parts:
 
-- **Next 30 days**: opens on today's date and predicts confirmed patients for the
-  30 days after it, or after any date you pick, for Kerala and each district. Guide:
+- **Where to act**: districts to watch and a clickable Kerala map for the 30 days from any date.
+- **Supplies planner**: beds, test kits and drip fluid for the predicted patients, with sources
+  and assumptions you can change. Guide:
+  [docs/explained-supplies-planner.md](docs/explained-supplies-planner.md).
+- **Track record**: past predictions against what happened, a scoreboard and the decision diary,
+  all following one month slider.
+- **How it works**. How the prediction is made:
   [docs/explained-30-day-prediction.md](docs/explained-30-day-prediction.md).
-- **Past outbreaks, replayed**: 2023 to 2025 month by month, with the alarm, the
-  repair chosen and a decision diary. The alarm rang as the 2023 wave took off and
-  missed the 2024 one; the repairs made no difference to accuracy. Guide:
-  [docs/explained-kerala-dengue.md](docs/explained-kerala-dengue.md).
-- **How it works**, including how it compares with simple methods.
 
 It only reads files that `experiments/build_recap.py` writes, so it runs on
 Streamlit Community Cloud's free tier. General guide:
@@ -65,18 +65,23 @@ Streamlit Community Cloud's free tier. General guide:
 pip install -r requirements.txt && streamlit run app/streamlit_app.py
 
 # Rebuilding the files needs the moirai extra, in a separate environment:
-python experiments/build_recap.py kerala --csv kerala_2016_2025.csv
-python experiments/read_daily_reports.py --pdfs daily_reports/ --out kerala_2026.csv
-python experiments/build_recap.py outlook --csv kerala_2016_2025.csv --newer kerala_2026.csv
+python experiments/read_daily_reports.py --pdfs daily_reports/ --typed scanned_days.csv \
+    --out kerala_2026.csv --daily-out kerala_daily_2026.csv
+python experiments/build_recap.py outlook --monthly kerala_2016_2025.csv kerala_2026.csv \
+    --daily kerala_daily_2022_2025.csv kerala_daily_2026.csv
 ```
 
-Dengue, per district, 2023-2025, absolute error as a share of actual patients:
+Where the 2026 numbers come from and how they were checked:
+[docs/explained-2026-kerala-numbers.md](docs/explained-2026-kerala-numbers.md).
 
-| | 1 month ahead | 3 months ahead |
-| --- | --- | --- |
-| Metavyn (Moirai; blended with the calendar from month 3) | 44% | 61% |
-| copy the last known month | 43% | 83% |
-| usual count for that month | 78% | 78% |
+Dengue, next 30 days, absolute error as a share of actual patients. The method was
+chosen on 2022-2025 and fixed before it was scored on 2026:
+
+| | district, 2023-2025 | district, 2026 | Kerala, 2023-2025 | Kerala, 2026 |
+| --- | --- | --- | --- | --- |
+| Metavyn | 36% | 23% | 23% | 16% |
+| expect the last 30 days again | 46% | 33% | 35% | 29% |
+| usual count for those dates | 77% | 57% | 73% | 44% |
 
 ## Scope
 

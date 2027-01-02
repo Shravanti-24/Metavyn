@@ -1,5 +1,8 @@
 # The Kerala dengue replay, explained simply
 
+> **Note, 2 January 2027:** this describes the earlier month-by-month replay. The website now uses a
+> newer engine and shows its own [track record](explained-recap-website.md). Kept for the report.
+
 ## What changed
 The website's main story is now **dengue in Kerala**. Dengue is a fever spread by
 mosquitoes. It is the only replay on the site. The same records also feed the
