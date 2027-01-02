@@ -141,13 +141,19 @@ class MoiraiForecaster(AdaptiveForecaster):
         self._reset()
 
     def _batch(
-        self, panel: Panel, series: np.ndarray, origins: np.ndarray, known_until: int
+        self,
+        panel: Panel,
+        series: np.ndarray,
+        origins: np.ndarray,
+        known_until: int,
+        blocks: int = 1,
     ) -> tuple[dict[str, torch.Tensor], torch.Tensor, torch.Tensor]:
         """Tokens for forecasting each series from its origin.
 
         Only months before an origin go into its context. Truth from the origin
         up to (not including) ``known_until`` is returned separately, as the
-        training target.
+        training target. ``blocks`` is how many patches ahead to leave empty for
+        the model to fill in.
         """
         p, width = self.patch_size, max(self.pretrained.patch_sizes)
         n_ctx = math.ceil(self.context / p)
@@ -172,17 +178,18 @@ class MoiraiForecaster(AdaptiveForecaster):
             target.append(tokens(np.where(ok, values, 0.0).astype(np.float32), n_ctx))
             observed.append(tokens(ok, n_ctx))
             variate += [v] * n_ctx
-        # The month block being forecast: one empty token of the demand series.
-        blank = torch.zeros(b, 1, width)
+        # The months being forecast: empty tokens of the demand series.
+        blank = torch.zeros(b, blocks, width)
         target.append(blank)
         observed.append(blank.bool())
-        variate.append(0)
+        variate += [0] * blocks
 
         seq_target, seq_observed = torch.cat(target, 1), torch.cat(observed, 1)
         n_tok = seq_target.shape[1]
         prediction = torch.zeros(b, n_tok, dtype=torch.bool)
-        prediction[:, -1] = True
-        time_id = torch.tensor(list(range(n_ctx)) * len(channels) + [n_ctx])
+        prediction[:, -blocks:] = True
+        ahead_ids = [n_ctx + i for i in range(blocks)]
+        time_id = torch.tensor(list(range(n_ctx)) * len(channels) + ahead_ids)
         batch = {
             "target": seq_target,
             "observed_mask": seq_observed,
@@ -194,15 +201,17 @@ class MoiraiForecaster(AdaptiveForecaster):
             "patch_size": torch.full((b, n_tok), p),
         }
 
-        ahead = origins[:, None] + np.arange(p)[None, :]
+        ahead = origins[:, None] + np.arange(p * blocks)[None, :]
         known = ahead < min(known_until, panel.T)
         truth = panel.values[np.minimum(ahead, panel.T - 1), series[:, None]]
         known &= np.isfinite(truth)
         truth = np.where(known, truth, 0.0).astype(np.float32)
         return batch, torch.from_numpy(truth), torch.from_numpy(known)
 
-    def _distribution(self, module: MoiraiModule, batch: dict[str, torch.Tensor]):
-        """``MoiraiModule.forward``, but decoding only the token being forecast.
+    def _distribution(
+        self, module: MoiraiModule, batch: dict[str, torch.Tensor], blocks: int = 1
+    ):
+        """``MoiraiModule.forward``, but decoding only the tokens being forecast.
 
         Same arithmetic as the library's forward pass (a test holds the two
         together); skipping the other tokens and the unused width of the output
@@ -222,9 +231,9 @@ class MoiraiForecaster(AdaptiveForecaster):
             time_id=batch["time_id"],
             var_id=batch["variate_id"],
         )
-        params = module.param_proj(reprs[:, -1:], batch["patch_size"][:, -1:])
+        params = module.param_proj(reprs[:, -blocks:], batch["patch_size"][:, -blocks:])
         params = tree_map(lambda x: x[:, :, : self.patch_size], params)
-        return module.distr_output.distribution(params, loc=loc[:, -1:], scale=scale[:, -1:])
+        return module.distr_output.distribution(params, loc=loc[:, -blocks:], scale=scale[:, -blocks:])
 
     # ------------------------------------------------------------ prediction
 
@@ -236,6 +245,34 @@ class MoiraiForecaster(AdaptiveForecaster):
             torch.manual_seed(self.seed + t)
             draws = self._distribution(module, batch).sample((self.n_samples,))
         return np.sort(np.maximum(draws[:, :, 0, 0].double().numpy(), 0.0), axis=0)
+
+    @torch.no_grad()
+    def predict_ahead(
+        self,
+        panel: Panel,
+        t: int,
+        horizon: int,
+        quantiles: tuple[float, ...] = DEFAULT_QUANTILES,
+    ) -> np.ndarray:
+        """Quantiles for months ``t .. t + horizon - 1``, using data before ``t``.
+
+        The months are forecast in one go, not by feeding guesses back in.
+        Months missing from the history (NaN) are hidden from the model, not
+        filled in. Uses the untouched pretrained model, never a repaired one.
+
+        Returns:
+            ``(horizon, N, Q)`` non-negative forecasts.
+        """
+        blocks = math.ceil(horizon / self.patch_size)
+        series = np.arange(panel.N)
+        batch, _, _ = self._batch(panel, series, np.full(panel.N, t), t, blocks)
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(self.seed + t)
+            draws = self._distribution(self.pretrained, batch, blocks).sample((self.n_samples,))
+        # (samples, series, block, month in block) -> (samples, month, series)
+        draws = draws.double().numpy().reshape(self.n_samples, panel.N, -1)[:, :, :horizon]
+        draws = np.maximum(draws, 0.0)
+        return np.moveaxis(np.quantile(draws, quantiles, axis=0), (0, 1, 2), (2, 1, 0))
 
     def _draws(self, panel: Panel, t: int) -> np.ndarray:
         key = (t, self.version)

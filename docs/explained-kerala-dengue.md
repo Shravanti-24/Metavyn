@@ -2,7 +2,8 @@
 
 ## What changed
 The website's main story is now **dengue in Kerala**. Dengue is a fever spread by
-mosquitoes. Tamil Nadu's pregnancy-care replay is still there as the second choice.
+mosquitoes. It is the only replay on the site. The same records also feed the
+[next-30-days prediction](explained-30-day-prediction.md).
 
 The numbers are real: confirmed dengue and rat fever (leptospirosis) patients in each
 of Kerala's 14 districts, every month from January 2016 to December 2025. None are missing.

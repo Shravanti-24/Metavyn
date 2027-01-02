@@ -18,6 +18,7 @@ from uni2ts.model.moirai import MoiraiModule  # noqa: E402
 
 from metavyn import AuditLog, NeverAdapt, make_panel, run_adaptive  # noqa: E402
 from metavyn.moirai import MoiraiForecaster  # noqa: E402
+from metavyn.panel import Panel  # noqa: E402
 from metavyn.router import MOIRAI_THRESHOLDS, AlwaysAdapt, SeverityRouter  # noqa: E402
 
 
@@ -170,3 +171,22 @@ def test_district_scores_choose_what_gets_repaired(tiny, panel, tmp_path):
     assert run.tiers[i] == "lora_replay" and "D02" in run.repaired_districts[i]
     scores = json.loads(log.rows()[i]["district_scores"])
     assert set(run.repaired_districts[i]) == {d for d, s in scores.items() if s >= 0.88}
+
+
+def test_looking_ahead_hides_the_future_and_skips_blank_months(tiny, panel):
+    model = MoiraiForecaster(module=tiny)
+    model.fit(panel, 50)
+    a = model.predict_ahead(panel, 50, 18)
+    assert a.shape == (18, panel.N, 5) and np.isfinite(a).all() and (a >= 0).all()
+    assert (np.diff(a, axis=-1) >= 0).all()
+
+    values = panel.values.copy()
+    values[50:] = 1e6
+    later = Panel(values=values, series=panel.series, exog=panel.exog, month=panel.month)
+    assert np.array_equal(a, model.predict_ahead(later, 50, 18))
+
+    values = panel.values.copy()
+    values[40:45] = np.nan
+    gap = Panel(values=values, series=panel.series, exog=panel.exog, month=panel.month)
+    b = model.predict_ahead(gap, 50, 18)
+    assert np.isfinite(b).all() and not np.array_equal(a, b)

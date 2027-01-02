@@ -71,8 +71,8 @@ month, how serious, and what was done.
 
 The plan feeds two things into the score: changes in the incoming numbers, and
 forecasting mistakes. The district scores use only the mistakes. The other part is
-still written in the logbook. It could come back per district once rainfall is
-added.
+still written in the logbook. It is not used, because rainfall
+is not part of the project (decided 2 Jan 2027).
 
 ## What changes on the website
 
