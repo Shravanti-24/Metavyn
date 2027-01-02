@@ -46,16 +46,16 @@ The first run downloads the free weights from Hugging Face (about 55 MB).
 
 ## The website
 
-`app/streamlit_app.py` has three parts:
+`app/streamlit_app.py` has four parts:
 
-- **Next 30 days**: opens on today's date and predicts confirmed patients for the
-  30 days after it, or after any date you pick, for Kerala and each district. Guide:
+- **Where to act**: districts to watch and a clickable Kerala map for the 30 days from any date.
+- **Supplies planner**: beds, test kits and drip fluid for the predicted patients, with sources
+  and assumptions you can change. Guide:
+  [docs/explained-supplies-planner.md](docs/explained-supplies-planner.md).
+- **Track record**: past predictions against what happened, a scoreboard and the decision diary,
+  all following one month slider.
+- **How it works**. How the prediction is made:
   [docs/explained-30-day-prediction.md](docs/explained-30-day-prediction.md).
-- **Past outbreaks, replayed**: 2023 to 2025 month by month, with the alarm, the
-  repair chosen and a decision diary. The alarm rang as the 2023 wave took off and
-  missed the 2024 one; the repairs made no difference to accuracy. Guide:
-  [docs/explained-kerala-dengue.md](docs/explained-kerala-dengue.md).
-- **How it works**, including how it compares with simple methods.
 
 It only reads files that `experiments/build_recap.py` writes, so it runs on
 Streamlit Community Cloud's free tier. General guide:
