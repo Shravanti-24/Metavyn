@@ -452,9 +452,11 @@ with past_tab:
 
     exam = o["tests"][illness]["exam"]["district"]
     st.info(
-        f"**The fairest test is 2026.** We fixed the method before looking at that year. In each district "
+        f"**The fairest test is 2026.** We fixed the method before testing it on 2026. In each district "
         f"it was off by {exam['ours']:.0%} of the patients, against {exam['copy_last_30_days']:.0%} for "
-        f"copying the last 30 days and {exam['usual']:.0%} for the usual count.", icon="🎓",
+        f"copying the last 30 days and {exam['usual']:.0%} for the usual count. The years 2023 to 2025 "
+        "were used to choose the method, so those scores are less strict. 2026 was probably also an "
+        "easier year to predict.", icon="🎓",
     )
 
     st.markdown("#### 3. Decision diary so far")
@@ -485,8 +487,9 @@ Think of a **weather office for hospitals**.
 2. **Guess four ways.** Two guesses come from **Moirai**, a ready-trained transformer (an AI model
    that reads sequences). One follows the last few weeks and the season. One has learned from
    Kerala's own past. The answer is their average, because their mistakes partly cancel out.
-3. **Keep learning.** The guesses are remade from the newest counts, and the likely range widens or
-   narrows with Metavyn's own recent misses. This is the *adaptive* part.
+3. **Keep learning.** The guesses are remade from the newest counts, the one that learns from Kerala's
+   past is taught again every month, and the likely range is set from Metavyn's own past misses.
+   This is the *adaptive* part.
 4. **Notice.** Each month the finished predictions are checked against the real counts. If many
    districts, or Kerala as a whole, land outside the likely range, the alarm rings. This is the
    *drift aware* part.

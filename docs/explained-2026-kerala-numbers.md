@@ -48,5 +48,4 @@ The biggest gap is 5% (dengue in May). Most are under 2%.
 - **2016 to 2025 comes from a different place** (the department's disease dashboard). We
   have not checked that the two count patients in exactly the same way.
 - **No reuse licence is stated** on the reports.
-- **The website does not use January to July, November or December yet.** They will go in
-  with the improved prediction.
+- **The website uses all of 2026** since the improved prediction was added.
