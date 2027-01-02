@@ -17,7 +17,6 @@ import streamlit as st
 RECAPS = Path(__file__).with_name("recaps")
 SOURCES = {
     "Kerala dengue outbreak": "kerala.json",
-    "Tamil Nadu pregnancy care": "hmis.json",
 }
 INDICATOR_NAMES = {
     "dengue_confirmed_cases": "Dengue patients (confirmed)",

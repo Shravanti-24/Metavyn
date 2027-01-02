@@ -7,3 +7,6 @@ dist/
 .venv/
 venv/
 results/
+
+# Replays kept for study, not shown on the website
+experiments/output/

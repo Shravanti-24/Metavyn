@@ -5,7 +5,9 @@
     python experiments/build_recap.py hmis --model moirai --csv ...   # needs the moirai extra
 
 ``hmis``: the real Tamil Nadu HMIS district-month table, April 2013 onward
-(the clean stretch). Only services with no missing month are used.
+(the clean stretch). Only services with no missing month are used. It is no
+longer on the website, so it is written to ``experiments/output/`` instead of
+``app/recaps/``.
 
 ``kerala``: confirmed dengue and leptospirosis cases, 14 districts, January 2016
 onward. This is the site's main replay. It uses Moirai unless told otherwise.
@@ -25,6 +27,7 @@ from metavyn.router import moirai_policy_suite
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "app" / "recaps"
+OFF_SITE = ROOT / "experiments" / "output"  # replays kept for study, not shown on the site
 FLOODED = ("Chennai", "Kancheepuram", "Thiruvallur", "Cuddalore")
 
 
@@ -67,7 +70,7 @@ def hmis(csv: str, start: str, train_until: str, model: str) -> Path:
         is_real_data=True,
         source="HMIS, Ministry of Health and Family Welfare, via data.gov.in",
     )
-    return write_recap(_replay(panel, spec, model), OUT / "hmis.json")
+    return write_recap(_replay(panel, spec, model), OFF_SITE / "hmis.json")
 
 
 def kerala(csv: str, train_until: str, model: str) -> Path:

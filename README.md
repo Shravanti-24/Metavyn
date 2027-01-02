@@ -51,13 +51,12 @@ runs on Streamlit Community Cloud's free tier. The main replay is confirmed
 dengue and leptospirosis in Kerala's 14 districts (2023-2025), where the alarm
 rang as the 2023 wave took off, missed the 2024 one, and the repairs made no
 difference to accuracy ([docs/explained-kerala-dengue.md](docs/explained-kerala-dengue.md)).
-The second is Tamil Nadu HMIS pregnancy care (2013-2017), where the Dec 2015 floods barely register. Plain-language guide:
+It is the only replay on the site. Plain-language guide:
 [docs/explained-recap-website.md](docs/explained-recap-website.md).
 
 ```bash
 pip install -e . && pip install -r requirements.txt
 python experiments/build_recap.py kerala --csv path/to/kerala_dengue_leptospirosis_district_monthly.csv
-python experiments/build_recap.py hmis --model moirai --csv path/to/tn_hmis_district_monthly.csv
 streamlit run app/streamlit_app.py
 ```
 
