@@ -1,7 +1,8 @@
-# Metavyn
+# Metavyn - Drift Aware and Adaptive Transformer Framework for Humanitarian Demand Forecasting
 
-Capstone project. Drift-aware, severity-routed adaptation for humanitarian
-demand forecasting.
+Capstone project. It forecasts confirmed dengue and leptospirosis patients in
+Kerala's 14 districts, notices when its own forecasts drift, grades how badly,
+and picks a repair to match.
 
 This is an MVP. It implements the full loop end to end — generate a monthly
 `district x indicator` panel, forecast it, detect drift, grade that drift into a
@@ -16,7 +17,8 @@ beat leaving the model alone. The diagnosis is in
 how the project should be scoped.
 
 **On real Tamil Nadu records with the pretrained Moirai model**, forecasts are
-clearly better than the simple methods with no training at all, and the severity
+better than the simple methods with no training at all (0.573 against 0.611 for
+copying last month, the closest), and the severity
 loop scores, repairs and logs end to end. The repairs have **not** been shown to
 improve forecasts on fresh data. Each district has its own severity score, which
 finds a collapse in a single district without adding false alarms, except in very
@@ -29,7 +31,7 @@ plain-language guide, [docs/explained-forecaster.md](docs/explained-forecaster.m
 pip install -e .
 metavyn demo --scenario regime          # one scenario, month by month
 python experiments/run_mvp.py --seeds 8 # the full comparison
-pytest                                  # 40 tests
+pytest                                  # all tests
 ```
 
 Only numpy is required for the above. The Moirai forecaster needs PyTorch and
@@ -42,23 +44,46 @@ python experiments/run_moirai.py --csv path/to/tn_hmis_district_monthly.csv
 
 The first run downloads the free weights from Hugging Face (about 55 MB).
 
-## The past-recap website
+## The website
 
-`app/streamlit_app.py` replays a backtest month by month: what Metavyn forecast,
-how unusual each month looked, which repair it chose, and a decision diary. It
-only reads `app/recaps/*.json`, which `experiments/build_recap.py` writes, so it
-runs on Streamlit Community Cloud's free tier. The main replay is confirmed
-dengue and leptospirosis in Kerala's 14 districts (2023-2025), where the alarm
-rang as the 2023 wave took off, missed the 2024 one, and the repairs made no
-difference to accuracy ([docs/explained-kerala-dengue.md](docs/explained-kerala-dengue.md)).
-It is the only replay on the site. Plain-language guide:
+`app/streamlit_app.py` has three parts:
+
+- **Next 30 days**: opens on today's date and predicts confirmed patients for the
+  30 days after it, or after any date you pick, for Kerala and each district. Guide:
+  [docs/explained-30-day-prediction.md](docs/explained-30-day-prediction.md).
+- **Past outbreaks, replayed**: 2023 to 2025 month by month, with the alarm, the
+  repair chosen and a decision diary. The alarm rang as the 2023 wave took off and
+  missed the 2024 one; the repairs made no difference to accuracy. Guide:
+  [docs/explained-kerala-dengue.md](docs/explained-kerala-dengue.md).
+- **How it works**, including how it compares with simple methods.
+
+It only reads files that `experiments/build_recap.py` writes, so it runs on
+Streamlit Community Cloud's free tier. General guide:
 [docs/explained-recap-website.md](docs/explained-recap-website.md).
 
 ```bash
-pip install -e . && pip install -r requirements.txt
-python experiments/build_recap.py kerala --csv path/to/kerala_dengue_leptospirosis_district_monthly.csv
-streamlit run app/streamlit_app.py
+pip install -r requirements.txt && streamlit run app/streamlit_app.py
+
+# Rebuilding the files needs the moirai extra, in a separate environment:
+python experiments/build_recap.py kerala --csv kerala_2016_2025.csv
+python experiments/read_daily_reports.py --pdfs daily_reports/ --out kerala_2026.csv
+python experiments/build_recap.py outlook --csv kerala_2016_2025.csv --newer kerala_2026.csv
 ```
+
+Dengue, per district, 2023-2025, absolute error as a share of actual patients:
+
+| | 1 month ahead | 3 months ahead |
+| --- | --- | --- |
+| Metavyn (Moirai; blended with the calendar from month 3) | 44% | 61% |
+| copy the last known month | 43% | 83% |
+| usual count for that month | 78% | 78% |
+
+## Scope
+
+Decided 2 January 2027. Not part of the project: rainfall, disaster alerts and
+flood maps as inputs, and five comparison methods from the research notes
+(SARIMA/ETS, gradient boosting, LSTM, the 2025 severity-based method, and learning
+a little every month).
 
 ## The loop
 
@@ -75,6 +100,7 @@ synthetic panel ──► forecaster ──► residuals ──► drift detecto
 | `ridge.py` | Pooled ridge forecaster with a four-rung adaptation ladder |
 | `moirai.py` | Frozen pretrained Moirai with its own repair ladder: output layer, LoRA, LoRA with replay |
 | `audit.py` | SQLite decision log: what was seen, what was repaired, and the model version before and after |
+| `outlook.py` | The next-30-days prediction: blends, ranges, and windows for any date |
 | `inject.py` | Plants pretend shocks of known size in a real panel, for stress tests |
 | `drift.py` (`DistrictDetector`) | One severity score per district; used with Moirai |
 | `drift.py` | Three detection channels, graded into one calibrated severity score |
@@ -334,12 +360,12 @@ short calibration, the same rows read 0.88 months and 26%, 0.25 and 20%, 2.0 and
 
 ## Honest limitations
 
-- The ridge results are synthetic, and the Moirai results use real records of
-  pregnancy care only. No real disaster has been shown to move this data, so
-  repairs have only been tested on planted shocks.
-- Rainfall can be passed in as a panel driver but has not been joined to the
-  real records yet. The plan's remaining baselines (ARIMA or ETS, gradient
-  boosting, LSTM) are not in the comparison yet either.
+- The ridge results are synthetic. Repairs were tested mainly on shocks planted in
+  pregnancy-care records; on the real Kerala outbreaks only two small repairs
+  were triggered, with no effect on accuracy.
+- Only past counts are used. Rainfall and the standard ARIMA/ETS, gradient
+  boosting and LSTM baselines were left out by decision (see [Scope](#scope)), so
+  nothing here shows how Metavyn compares with them.
 - Scenarios were chosen to exercise the loop, not sampled from a realistic
   distribution of disasters.
 - Eight seeds is enough to show that differences are inside noise. It is not

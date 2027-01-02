@@ -1,5 +1,6 @@
-# Only what the web app needs. The app plays back app/recap.json and never runs
+# Only what the web app needs. The app reads files in app/ and never runs
 # a model, so it fits Streamlit Community Cloud's free tier.
 streamlit>=1.40
 altair>=5
 pandas>=2
+numpy>=1.26

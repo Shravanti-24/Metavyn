@@ -78,3 +78,28 @@ def load_hmis_csv(
         raise ValueError("missing values remain; pass drop_incomplete=True")
     month_of_year = np.array([int(m[5:7]) - 1 for m in month_list])
     return Panel(values=values, series=series, month=month_of_year), month_list
+
+
+def append_months(
+    panel: Panel, months: list[str], newer: Panel, newer_months: list[str]
+) -> tuple[Panel, list[str]]:
+    """Put a later table after an earlier one, leaving months in between as NaN.
+
+    Only models that can skip unknown months (Moirai's ``predict_ahead``) may be
+    given a panel with such a gap.
+    """
+    if newer_months[0] <= months[-1]:
+        raise ValueError("the newer table must start after the older one ends")
+    if set(newer.series) != set(panel.series):
+        raise ValueError("the two tables cover different districts or services")
+    labels = list(months)
+    while labels[-1] < newer_months[-1]:
+        year, month = int(labels[-1][:4]), int(labels[-1][5:7])
+        labels.append(f"{year + month // 12:04d}-{month % 12 + 1:02d}")
+    values = np.full((len(labels), panel.N), np.nan)
+    values[: panel.T] = panel.values
+    order = [newer.series.index(k) for k in panel.series]
+    for row, label in zip(newer.values, newer_months):
+        values[labels.index(label)] = row[order]
+    month = np.array([int(m[5:7]) - 1 for m in labels])
+    return Panel(values=values, series=list(panel.series), month=month), labels

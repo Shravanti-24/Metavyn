@@ -1,17 +1,20 @@
 # The Metavyn recap website, explained simply
 
-## What changed
+## What is on it
 
-We added a website that **replays history one month at a time**, like scrubbing
-through a cricket match highlight reel. You press Play, and each month you see:
+1. **Next 30 days.** Opens on today's date and predicts patients for the 30 days after
+   it. [Explained here](explained-30-day-prediction.md).
+2. **Past outbreaks, replayed.** Replays history one month at a time, like a cricket
+   highlights reel. Each month you see what Metavyn **guessed**, what **happened**,
+   whether its **alarm rang**, which **repair** it chose, and a **decision diary**.
+3. **How it works**, with an honest comparison against simple methods.
 
-- what Metavyn **guessed** for that month, and what **actually happened**;
-- how **unusual** the month looked to Metavyn, from 0 (a normal month) to 1
-  (something is badly wrong);
-- what Metavyn **decided to do** about it (nothing, a small nudge, a targeted
-  fix, a bigger repair, or a full rebuild);
-- a **decision diary**: one line per month recording what it saw and what it did,
-  so a teacher or examiner can check every choice.
+**Changed on 2 Jan 2027:** the page now carries the full project title, the "How unusual
+each month looked" chart is gone, and the help text no longer mentions a "full rebuild",
+which Metavyn never does. The score behind that chart is still in the diary,
+because it explains why the alarm rang.
+
+**Not in the project, by decision:** rainfall, disaster alerts and flood maps.
 
 ## The two forecasters on screen
 
@@ -32,8 +35,8 @@ Imagine a recorded cooking show versus a live one. A live show needs a kitchen,
 gas and ingredients every time someone tunes in. A recording just plays.
 
 The website is the recording. We run Metavyn once on our own computer, save
-everything it did into small files (`app/recaps/`), and the website only
-plays that file back. That is why it can live on a **free** host and still load
+everything it did into small files (`app/outlook.json` and `app/recaps/`), and the
+website only reads those files. That is why it can live on a **free** host and still load
 quickly: it never needs a big computer.
 
 ## Where it lives, and what it costs
@@ -64,7 +67,7 @@ Neither has been deleted from the project. The Tamil Nadu data and the
 made-up data are still used by the tests and experiments behind the scenes, the
 way a school still uses practice papers even though they never go on the report
 card. Because only one replay is left, the switch at the top of the page is
-hidden. It comes back by itself if another replay is ever added.
+gone.
 
 ## How to update it
 
@@ -72,7 +75,7 @@ hidden. It comes back by itself if another replay is ever added.
 pip install -e ".[moirai]"
 python experiments/build_recap.py kerala --csv kerala_dengue_leptospirosis_district_monthly_2016-01_2025-12.csv
 streamlit run app/streamlit_app.py    # look at it on your own computer
-git add app/recaps && git commit -m "Refresh recap" && git push
+git add app && git commit -m "Refresh recap" && git push
 ```
 
 The live site picks up the new file automatically within a minute or two of the push.

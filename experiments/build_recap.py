@@ -11,16 +11,23 @@ longer on the website, so it is written to ``experiments/output/`` instead of
 
 ``kerala``: confirmed dengue and leptospirosis cases, 14 districts, January 2016
 onward. This is the site's main replay. It uses Moirai unless told otherwise.
+
+    python experiments/build_recap.py outlook --csv ...2016-01_2025-12.csv --newer ...2026.csv
+
+``outlook``: the next-30-days predictions, for any date the website offers. Needs
+Moirai. Months between the two tables that nobody has are left blank.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 from metavyn.drift import DistrictDetector
 from metavyn.features import FeatureSpec
-from metavyn.hmis import load_hmis_csv
+from metavyn.hmis import append_months, load_hmis_csv
+from metavyn.outlook import build_outlook
 from metavyn.recap import RecapEvent, RecapSpec, build_recap, write_recap
 from metavyn.ridge import GlobalRidge
 from metavyn.router import moirai_policy_suite
@@ -113,6 +120,28 @@ def kerala(csv: str, train_until: str, model: str) -> Path:
     return write_recap(_replay(panel, spec, model), OUT / "kerala.json")
 
 
+def outlook(csv: str, newer: str | None) -> Path:
+    from metavyn.moirai import MoiraiForecaster
+
+    panel, months = load_hmis_csv(csv)
+    test_until = panel.T
+    if newer:
+        panel, months = append_months(panel, months, *load_hmis_csv(newer))
+    model = MoiraiForecaster()
+    model.fit(panel, test_until)
+    data = build_outlook(
+        panel, months, model,
+        first_origin=months.index("2020-01"),
+        show_from=months.index("2023-01"),
+        test_until=test_until,
+        source="Kerala Health Department disease dashboard (2016-2025) and "
+        "Kerala Directorate of Health Services daily reports (2026)",
+    )
+    path = ROOT / "app" / "outlook.json"
+    path.write_text(json.dumps(data, separators=(",", ":"), allow_nan=False))
+    return path
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="source", required=True)
@@ -129,8 +158,13 @@ def main() -> None:
     k.add_argument("--csv", required=True)
     k.add_argument("--train-until", default="2023-01", help="first replayed month")
     k.add_argument("--model", choices=("ridge", "moirai"), default="moirai")
+    o = sub.add_parser("outlook")
+    o.add_argument("--csv", required=True)
+    o.add_argument("--newer", help="later months, same columns")
     args = parser.parse_args()
-    if args.source == "kerala":
+    if args.source == "outlook":
+        path = outlook(args.csv, args.newer)
+    elif args.source == "kerala":
         path = kerala(args.csv, args.train_until, args.model)
     else:
         path = hmis(args.csv, args.start, args.train_until, args.model)
