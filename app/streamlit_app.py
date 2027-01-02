@@ -153,6 +153,8 @@ with act_tab:
         )
     with right:
         st.markdown("#### Kerala map")
+        by_level = st.radio("Colour by", [True, False], horizontal=True, key="map_colour",
+                            format_func={True: "Compared with usual", False: "Number of patients"}.get)
         facts = table.set_index("district")
         shapes = []
         for f in read("kerala_districts.geojson")["features"]:
@@ -168,9 +170,15 @@ with act_tab:
                alt.Tooltip("mid:Q", title="Predicted", format=","),
                alt.Tooltip("usual:Q", title="Usual", format=",")]
         land = alt.Chart(alt.Data(values=shapes)).mark_geoshape(stroke="white", strokeWidth=1.5).encode(
-            color=alt.Color("Level:N", title=None,
-                            scale=alt.Scale(domain=list(planning.LEVELS), range=LEVEL_COLOURS),
-                            legend=alt.Legend(orient="top", columns=2, symbolType="square")),
+            color=(
+                alt.Color("Level:N", title=None,
+                          scale=alt.Scale(domain=list(planning.LEVELS), range=LEVEL_COLOURS),
+                          legend=alt.Legend(orient="top", columns=2, symbolType="square"))
+                if by_level else
+                alt.Color("mid:Q", title="Predicted patients",
+                          scale=alt.Scale(range=["#e6f0fb", "#1c5fb0"], domainMin=0),
+                          legend=alt.Legend(orient="top", gradientLength=180))
+            ),
             opacity=alt.condition(pick, alt.value(1), alt.value(0.55)),
             tooltip=tip,
         ).add_params(pick)
@@ -204,8 +212,9 @@ with act_tab:
     else:
         k4.metric("Newest count used", day(g["known_until"]))
 
-    steps = [start + timedelta(days=WINDOW_DAYS * n) for n in range(-24, 0)]
-    seen = [{"from": s, "patients": actual_total(o, s, place, illness)} for s in steps if s >= earliest]
+    # Count back in 30-day steps from the newest day known when predicting.
+    steps = [newest + timedelta(days=1 - WINDOW_DAYS * n) for n in range(24, 0, -1)]
+    seen = [{"from": s, "patients": actual_total(o, s, place, illness)} for s in steps]
     seen = [
         {"from": s["from"], "patients": s["patients"], "Bar": "Real count"}
         for s in seen if s["patients"] is not None
@@ -219,7 +228,7 @@ with act_tab:
     frame["middle"] = frame["from"] + pd.Timedelta(days=WINDOW_DAYS // 2 - 2)
     base = alt.Chart(frame)
     bars = base.mark_rect(cornerRadius=2).encode(
-        x=alt.X("from:T", title=None), x2="until:T",
+        x=alt.X("from:T", title=None, axis=alt.Axis(format="%b %Y")), x2="until:T",
         y=alt.Y("patients:Q", title="Patients in 30 days"), y2="zero:Q",
         color=alt.Color("Bar:N", title=None, legend=alt.Legend(orient="top"),
                         scale=alt.Scale(domain=["Real count", "Prediction"], range=["#b9bec6", BLUE])),
@@ -236,9 +245,16 @@ with act_tab:
             ["District", "Level", "Predicted", "Low", "High", "Usual for these dates"], axis=1)
         whole_numbers = {c: int for c in shown.columns[2:]}
         st.dataframe(shown.round(0).astype(whole_numbers), hide_index=True, width="stretch")
+    tested = min(o["tests"][illness]["by_days_ahead"], key=lambda t: abs(t["days_ahead"] - g["days_ahead"]))
+    kind = "state" if place == o["whole"] else "district"
+    st.info(
+        f"**How far to trust this.** Predictions about this far ahead were off by about "
+        f"**{tested[kind]:.0%}** of the patients who came ({tested['years']}), and the real number fell "
+        f"inside the likely range {tested[kind + '_in_range']:.0%} of the time.", icon="🎯",
+    )
     st.caption(
         f"The newest count used is from {day(newest)}. Only confirmed patients are counted, and the "
-        "true number of sick people is higher. See the track record for how far to trust this. "
+        "true number of sick people is higher. "
         "A student project, not medical advice."
     )
 
@@ -336,12 +352,12 @@ with plan_tab:
 
 # ====================================================== track record
 with past_tab:
-    st.subheader("What it predicted, what happened, what it did")
+    st.subheader("What it predicted, what happened, what it flagged")
     st.markdown(
         "Pick a month, or press Play to watch the record build up. The chart, the scoreboard and "
         "the diary all follow the same month and place."
     )
-    diary = {row["month"]: row for row in o["diary"]}
+    diary = {row["month"]: row for row in o["diary"] if row["indicator"] == illness}
     # One prediction a month whose 30 days are over, for every place.
     past = [
         {**r, "month": r["start"][:7], "start": date.fromisoformat(r["start"])}
@@ -372,7 +388,10 @@ with past_tab:
     now, note = mine[until], diary.get(until)
 
     def rang(row: dict | None) -> bool:
-        return bool(row and row["districts_moved"])
+        return bool(row and row["tier"] == "watch")
+
+    def who(row: dict) -> str:
+        return ", ".join(row["districts_moved"]) or f"{o['whole']} as a whole"
 
     with st.container(border=True):
         m1, m2, m3, m4 = st.columns(4)
@@ -382,7 +401,8 @@ with past_tab:
         m3.metric("Inside the likely range?", "Yes" if now["low"] <= now["actual"] <= now["high"] else "No")
         m4.metric("Alarm that month", "🔔 Rang" if rang(note) else "Quiet")
         if note:
-            st.markdown(f"**What it did:** {note['why']}")
+            advice = "**A person should look.** " if rang(note) else "**Nothing to act on.** "
+            st.markdown(f"{advice}In those 30 days, {note['why']}.")
 
     st.markdown(f"#### 1. Predictions against real counts: {spot}")
     lines = pd.DataFrame(list(mine.values()))
@@ -401,7 +421,7 @@ with past_tab:
     )
     layers = [band, both]
     bells = [
-        {"start": pd.Timestamp(mine[m]["start"]), "who": ", ".join(diary[m]["districts_moved"]), "bell": "🔔"}
+        {"start": pd.Timestamp(mine[m]["start"]), "who": who(diary[m]), "bell": "🔔"}
         for m in mine
         if rang(diary.get(m)) and spot in (o["whole"], *diary[m]["districts_moved"])
     ]
@@ -430,6 +450,13 @@ with past_tab:
     else:
         st.caption("Too few patients here so far to keep score.")
 
+    exam = o["tests"][illness]["exam"]["district"]
+    st.info(
+        f"**The fairest test is 2026.** We fixed the method before looking at that year. In each district "
+        f"it was off by {exam['ours']:.0%} of the patients, against {exam['copy_last_30_days']:.0%} for "
+        f"copying the last 30 days and {exam['usual']:.0%} for the usual count.", icon="🎓",
+    )
+
     st.markdown("#### 3. Decision diary so far")
     book = []
     for m in reversed(mine):
@@ -437,12 +464,14 @@ with past_tab:
         book.append({
             "Month": month_name(m), "Predicted": round(r["mid"]), "Really came": round(r["actual"]),
             "Off by": round(r["mid"] - r["actual"]),
-            "Alarm": "🔔 " + ", ".join(n["districts_moved"]) if rang(n) else "Quiet",
-            "What it did": n["why"] if n else "",
+            "Alarm": f"🔔 {who(n)}" if rang(n) else "Quiet",
+            "Why": n["why"][:1].upper() + n["why"][1:] if n else "",
         })
     st.dataframe(pd.DataFrame(book), hide_index=True, width="stretch", height=320)
     st.caption(
-        "Counts are for the place chosen above. The alarm watches all 14 districts."
+        "Counts are for the place chosen above. The alarm watches all 14 districts, and checks each "
+        "month once its 30 days are over. When it rings, a person should look at why. Metavyn does "
+        "not change itself: we tested that, and it made the next predictions slightly worse."
     )
 
 # ====================================================== how it works
@@ -451,16 +480,20 @@ with how_tab:
         """
 Think of a **weather office for hospitals**.
 
-1. **Guess.** Moirai, a ready-trained transformer (an AI model that reads sequences), looks at
-   each district's past monthly counts and predicts what comes next. For three or more months
-   ahead, its guess is averaged with the usual count for that time of year.
-2. **Notice.** When the real count arrives, every district's guess is checked. If a district is
-   far off compared with ordinary months, its alarm rings. This is the *drift aware* part.
-3. **Repair.** The worse the miss, the bigger the repair, and only the districts whose alarm
-   rang get it. This is the *adaptive* part.
-4. **Write it down.** Every decision goes in a diary, even "did nothing".
+1. **Read.** Kerala's health department publishes new confirmed patients for each district every
+   day. Metavyn starts from the newest of those reports.
+2. **Guess four ways.** Two guesses come from **Moirai**, a ready-trained transformer (an AI model
+   that reads sequences). One follows the last few weeks and the season. One has learned from
+   Kerala's own past. The answer is their average, because their mistakes partly cancel out.
+3. **Keep learning.** The guesses are remade from the newest counts, and the likely range widens or
+   narrows with Metavyn's own recent misses. This is the *adaptive* part.
+4. **Notice.** Each month the finished predictions are checked against the real counts. If many
+   districts, or Kerala as a whole, land outside the likely range, the alarm rings. This is the
+   *drift aware* part.
+5. **Write it down.** Every month goes in the diary, even when nothing was wrong.
 
-The repairs belong to the month-by-month replay. The 30-day prediction uses the unrepaired model.
+We also built a way for Moirai to repair itself after a bad miss. It did not make the predictions
+better, so the website doesn't use it.
 """
     )
     st.subheader("What it uses, and what it doesn't")

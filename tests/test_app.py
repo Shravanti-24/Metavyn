@@ -44,5 +44,5 @@ def test_record_scoreboard_and_diary_share_one_month(site):
     first = site.select_slider(key="until").value
     assert first < last
     assert metric(site, "Really came") != everything
-    diary = next(d.value for d in site.dataframe if "What it did" in d.value)
+    diary = next(d.value for d in site.dataframe if "Why" in d.value)
     assert len(diary) == 1

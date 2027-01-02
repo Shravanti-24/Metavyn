@@ -9,18 +9,30 @@ ask them: **Where first? What do we need? Can I trust this?**
    - **Districts to watch:** up to five districts, ranked by how many more patients than usual
      are expected, each with its reason in one sentence.
    - **Kerala map:** the same answer as a picture. Click a district to see its numbers and its
-     last two years.
+     last two years. When most of the state is red, switch the colours to **Number of patients** to
+     see where the biggest numbers are.
 2. **Supplies planner.** Turns the patients into beds, test kits and drip fluid. Type in what
    you have and it shows what is missing. [Explained here](explained-supplies-planner.md).
 3. **Track record.** One story in three parts, like a cricket scorecard. Pick a month and a
    place, or press Play, and all three parts move together:
    - what it predicted against what really happened,
    - the **scoreboard so far**, against two simple rivals,
-   - the **decision diary so far**: whether the alarm rang, for whom, and what Metavyn did.
+   - the **decision diary so far**: whether the alarm rang, for which districts, and why.
+
+   The alarm means "a person should look at this". Metavyn does not change itself afterwards: we
+   tested that, and it made the next predictions slightly worse.
 4. **How it works.**
 
 The date and illness at the top apply to the first two. How the prediction is made is
 [explained here](explained-30-day-prediction.md).
+
+## What came off the page on 2 January 2027
+
+- **The old replay** ("Past outbreaks, replayed"). Its predictions came from the earlier engine.
+  Its Play button, scoreboard and diary live on in the Track record.
+- **The comparison with a "never-repaired" model.** The new engine doesn't repair itself, so there
+  is nothing to compare. The repair work stays in the project, described in
+  [the repair test](explained-repair-test.md).
 
 ## What the map colours mean
 
